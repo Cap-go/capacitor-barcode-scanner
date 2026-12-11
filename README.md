@@ -180,8 +180,6 @@ npx cap sync
 
 The `example-app/` folder is linked via `file:..` and provides a Capacitor 9 app to validate all plugin methods on iOS, Android, and Web.
 
-## API
-
 <!-- capgo-related-plugins:start -->
 ## Related Capgo Plugins
 
@@ -197,6 +195,8 @@ This plugin is a focused, lightweight package. If you need a broader native feat
 - [`@capgo/capacitor-flash`](https://github.com/Cap-go/capacitor-flash) ([docs](https://capgo.app/docs/plugins/flash/)) — `capacitor-barcode-scanner` includes torch toggle during scanning; use `capacitor-flash` for standalone flashlight control with iOS intensity adjustment.
 
 <!-- capgo-related-plugins:end -->
+
+## API
 
 <docgen-index>
 

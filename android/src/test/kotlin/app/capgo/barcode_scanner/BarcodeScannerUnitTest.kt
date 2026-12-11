@@ -1,0 +1,35 @@
+package app.capgo.barcode_scanner
+
+import com.google.mlkit.vision.barcode.common.Barcode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class BarcodeScannerUnitTest {
+
+    @Test
+    fun formatMappingRoundTripsAllSupportedFormats() {
+        val pairs = listOf(
+            "AZTEC" to Barcode.FORMAT_AZTEC,
+            "CODABAR" to Barcode.FORMAT_CODABAR,
+            "CODE_39" to Barcode.FORMAT_CODE_39,
+            "CODE_93" to Barcode.FORMAT_CODE_93,
+            "CODE_128" to Barcode.FORMAT_CODE_128,
+            "DATA_MATRIX" to Barcode.FORMAT_DATA_MATRIX,
+            "EAN_8" to Barcode.FORMAT_EAN_8,
+            "EAN_13" to Barcode.FORMAT_EAN_13,
+            "ITF" to Barcode.FORMAT_ITF,
+            "PDF_417" to Barcode.FORMAT_PDF417,
+            "QR_CODE" to Barcode.FORMAT_QR_CODE,
+            "UPC_A" to Barcode.FORMAT_UPC_A,
+            "UPC_E" to Barcode.FORMAT_UPC_E
+        )
+
+        for ((name, mlkitFormat) in pairs) {
+            assertEquals(mlkitFormat, BarcodeScanner.nameToMlkitFormat(name))
+            assertEquals(name, BarcodeScanner.mlkitFormatToName(mlkitFormat))
+        }
+
+        assertNull(BarcodeScanner.nameToMlkitFormat("UNKNOWN"))
+    }
+}

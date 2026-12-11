@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="viewport-fit=cover, width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="msapplication-tap-highlight" content="no" />
+    <title>@capgo/capacitor-barcode-scanner</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main class="container">
+      <h1>@capgo/capacitor-barcode-scanner</h1>
+      <p class="lead">Native QR and barcode scanning with AVFoundation, Vision, and Google ML Kit.</p>
+
+      <div class="actions">
+        <button id="btn-scan">Scan barcode</button>
+        <button id="btn-scan-qr">Scan QR only</button>
+        <button id="btn-toggle-torch">Toggle torch</button>
+        <button id="btn-is-supported">Is supported</button>
+        <button id="btn-torch-available">Torch available</button>
+        <button id="btn-check-perms">Check permissions</button>
+        <button id="btn-request-perms">Request permissions</button>
+        <button id="btn-open-settings">Open settings</button>
+        <button id="btn-get-version">Get plugin version</button>
+      </div>
+
+      <label for="image-file">Read barcodes from image</label>
+      <input id="image-file" type="file" accept="image/*" />
+
+      <pre id="plugin-output">Press a button or pick an image to run an action.</pre>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

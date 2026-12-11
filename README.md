@@ -182,6 +182,22 @@ The `example-app/` folder is linked via `file:..` and provides a Capacitor 9 app
 
 ## API
 
+<!-- capgo-related-plugins:start -->
+## Related Capgo Plugins
+
+### Need more features? Full-suite Capgo plugins
+
+This plugin is a focused, lightweight package. If you need a broader native feature set in one plugin:
+
+- [`@capgo/camera-preview`](https://github.com/Cap-go/capacitor-camera-preview) ([docs](https://capgo.app/docs/plugins/camera-preview/)) — Need more than Native QR & barcode scanning (Apple Vision / AVFoundation on iOS, Google ML Kit on Android) and torch toggle? `@capgo/camera-preview` includes this plus Live custom HTML-overlay camera preview, photo & video recording, manual exposure/focus/white balance/zoom, multi-camera switching, grid overlays, and aspect ratio control.
+
+### Complementary Capgo plugins
+
+- [`@capgo/capacitor-zebra-datawedge`](https://github.com/Cap-go/capacitor-zebra-datawedge) ([docs](https://capgo.app/docs/plugins/zebra-datawedge/)) — Use `capacitor-barcode-scanner` for camera-based scanning on consumer phones, or `capacitor-zebra-datawedge` for built-in hardware laser/imager & RFID scanners on Zebra Android devices.
+- [`@capgo/capacitor-flash`](https://github.com/Cap-go/capacitor-flash) ([docs](https://capgo.app/docs/plugins/flash/)) — `capacitor-barcode-scanner` includes torch toggle during scanning; use `capacitor-flash` for standalone flashlight control with iOS intensity adjustment.
+
+<!-- capgo-related-plugins:end -->
+
 <docgen-index>
 
 * [`scan(...)`](#scan)

@@ -1,0 +1,24 @@
+{
+  "selfRepo": "Cap-go/capacitor-barcode-scanner",
+  "selfPlugin": "@capgo/capacitor-barcode-scanner",
+  "peers": [
+    {
+      "peerRepo": "Cap-go/capacitor-camera-preview",
+      "peerBranch": "main",
+      "peerPlugin": "@capgo/camera-preview",
+      "role": "subset",
+      "sharedScope": [
+        "Native QR & barcode scanning (Apple Vision / AVFoundation on iOS, Google ML Kit on Android)",
+        "Torch / flashlight toggle during scanning",
+        "Camera permission handling"
+      ],
+      "outOfScope": [
+        "Custom HTML-overlay camera preview",
+        "Photo & video recording, codecs, stabilization, FPS",
+        "Manual focus/exposure/white-balance/zoom and multi-lens switching"
+      ],
+      "lastReviewedPeerSha": "d06d1c8b97ca27aae112f310a61f0df0ba9c25c3",
+      "recordedAt": "2026-12-11T12:00:00.000Z"
+    }
+  ]
+}

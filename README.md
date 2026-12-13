@@ -193,7 +193,6 @@ This plugin is a focused, lightweight package. If you need a broader native feat
 
 - [`@capgo/capacitor-zebra-datawedge`](https://github.com/Cap-go/capacitor-zebra-datawedge) ([docs](https://capgo.app/docs/plugins/zebra-datawedge/)) — Use `capacitor-barcode-scanner` for camera-based scanning on consumer phones, or `capacitor-zebra-datawedge` for built-in hardware laser/imager & RFID scanners on Zebra Android devices.
 - [`@capgo/capacitor-flash`](https://github.com/Cap-go/capacitor-flash) ([docs](https://capgo.app/docs/plugins/flash/)) — `capacitor-barcode-scanner` includes torch toggle during scanning; use `capacitor-flash` for standalone flashlight control with iOS intensity adjustment.
-
 <!-- capgo-related-plugins:end -->
 
 ## API

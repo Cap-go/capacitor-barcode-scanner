@@ -1,6 +1,6 @@
 {
   "name": "@capgo/capacitor-barcode-scanner",
-  "version": "9.0.2",
+  "version": "9.0.3",
   "description": "Capacitor plugin for fast native barcode and QR code scanning on iOS and Android using Vision, AVFoundation, and Google ML Kit.",
   "main": "dist/plugin.cjs.js",
   "module": "dist/esm/index.js",

@@ -100,8 +100,10 @@ export interface BarcodeScannerSurfaceOptions {
 
   /**
    * Request a stream resize when the canvas CSS size changes.
-   * Android keeps the encoder size fixed for the session. Use `object-fit: cover`
-   * on the canvas to avoid stretching when aspect ratios differ.
+   * Android keeps the encoder size fixed for the session. With `autoResize: true`, the main thread
+   * resizes the canvas bitmap to match its CSS size. If the aspect ratio changes, the preview can
+   * stretch until the next config packet. Set `autoResize: false` on Android and apply `object-fit: cover`
+   * to the canvas to crop the preview without stretching it.
    *
    * @default true
    */

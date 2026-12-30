@@ -304,7 +304,10 @@ export interface BarcodeScannerPlugin {
    * Listen for live barcodes detected by an active `BarcodeScannerSurface` (`producer: 'barcode-scanner'`).
    *
    * `BarcodeScannerSurface` defaults to `useWorker: false`, so you can reuse the canvas after `stop()`.
-   * On Android, the encoder size stays fixed even with `autoResize: true`. Apply `object-fit: cover` to the canvas to avoid stretching.
+   * Android keeps the encoder size fixed for the session. With `autoResize: true`, the main thread
+   * resizes the canvas bitmap to match its CSS size. If the aspect ratio changes, the preview can
+   * stretch until the next config packet. Set `autoResize: false` on Android and apply `object-fit: cover`
+   * to the canvas to crop the preview without stretching it.
    * With `useWorker: true`, restarting after `stop()` requires a new canvas and a new `BarcodeScannerSurface` instance.
    */
   addListener(

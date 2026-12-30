@@ -98,6 +98,7 @@ The plugin declares `android.permission.CAMERA` (and optional camera/flash hardw
 Render the live camera barcode scanner directly inside any `<canvas>` element with custom CSS (`border-radius`, overlays, modals, scrolling) while native Vision (iOS) / ML Kit (Android) emits `barcodeScanned` events:
 
 ```typescript
+import { Capacitor } from '@capacitor/core';
 import { BarcodeFormat, BarcodeScanner, BarcodeScannerSurface } from '@capgo/capacitor-barcode-scanner';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#scanner-canvas')!;
@@ -105,6 +106,7 @@ const canvas = document.querySelector<HTMLCanvasElement>('#scanner-canvas')!;
 await BarcodeScanner.requestPermissions();
 
 const scanner = new BarcodeScannerSurface(canvas, {
+  autoResize: Capacitor.getPlatform() !== 'android',
   formats: [BarcodeFormat.QR_CODE, BarcodeFormat.EAN_13],
   lensFacing: 'back',
   onBarcodeScanned: (event) => {
@@ -125,7 +127,7 @@ await scanner.flip();
 await scanner.stop();
 ```
 
-Android keeps the encoder size fixed for the session, even with `autoResize: true`. If the canvas has a different aspect ratio, use `object-fit: cover` to fill it without stretching. This crops the edges of the preview.
+Android keeps the encoder size fixed for the session. With `autoResize: true`, the main thread resizes the canvas bitmap to match its CSS size. If the aspect ratio changes, the preview can stretch until the next config packet. Set `autoResize: false` on Android and apply `object-fit: cover` to the canvas to crop the preview without stretching it.
 
 ```css
 #scanner-canvas {
@@ -426,7 +428,10 @@ addListener(eventName: 'barcodeScanned', listenerFunc: (event: BarcodeScannedEve
 Listen for live barcodes detected by an active `BarcodeScannerSurface` (`producer: 'barcode-scanner'`).
 
 `BarcodeScannerSurface` defaults to `useWorker: false`, so you can reuse the canvas after `stop()`.
-On Android, the encoder size stays fixed even with `autoResize: true`. Apply `object-fit: cover` to the canvas to avoid stretching.
+Android keeps the encoder size fixed for the session. With `autoResize: true`, the main thread
+resizes the canvas bitmap to match its CSS size. If the aspect ratio changes, the preview can
+stretch until the next config packet. Set `autoResize: false` on Android and apply `object-fit: cover`
+to the canvas to crop the preview without stretching it.
 With `useWorker: true`, restarting after `stop()` requires a new canvas and a new `BarcodeScannerSurface` instance.
 
 | Param              | Type                                                                                    |

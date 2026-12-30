@@ -56,6 +56,7 @@ class BarcodeScannerSurfaceProducer(
     private val scanningPaused = AtomicBoolean(false)
     private val readerLock = Any()
     private val busyReaders = mutableSetOf<ImageReader>()
+    private val presentationClock = PresentationClock()
     private var preview: CameraPreview? = null
     private var previewSurface: Surface? = null
 
@@ -296,7 +297,7 @@ class BarcodeScannerSurfaceProducer(
                 closeCameraResources()
                 if (running.get()) startFallbackFeed(config, surface)
             }
-            val bridge = CameraPreview()
+            val bridge = CameraPreview(presentationClock)
             preview = bridge
             val output = bridge.connect(surface, previewSize, target, handler, sensorOrientation, config.fps, {
                 display?.rotation ?: Surface.ROTATION_0
@@ -565,7 +566,7 @@ class BarcodeScannerSurfaceProducer(
 
     private fun startFallbackFeed(config: NativeSurfaceConfig, surface: Surface) {
         val handler = cameraHandler ?: return
-        val bridge = CameraPreview()
+        val bridge = CameraPreview(presentationClock)
         preview = bridge
         // Both feeds own EGL on the same handler. Closing the previous window disconnects
         // its BufferQueue producer before the next feed opens the encoder surface.

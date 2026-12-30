@@ -125,6 +125,14 @@ await scanner.flip();
 await scanner.stop();
 ```
 
+Android keeps the encoder size fixed for the session, even with `autoResize: true`. If the canvas has a different aspect ratio, use `object-fit: cover` to fill it without stretching. This crops the edges of the preview.
+
+```css
+#scanner-canvas {
+  object-fit: cover;
+}
+```
+
 By default you can restart the scanner on the same canvas. With `useWorker: true`, create a new canvas and scanner after stopping because OffscreenCanvas transfer is permanent.
 
 ### Interactive camera scan
@@ -418,6 +426,7 @@ addListener(eventName: 'barcodeScanned', listenerFunc: (event: BarcodeScannedEve
 Listen for live barcodes detected by an active `BarcodeScannerSurface` (`producer: 'barcode-scanner'`).
 
 `BarcodeScannerSurface` defaults to `useWorker: false`, so you can reuse the canvas after `stop()`.
+On Android, the encoder size stays fixed even with `autoResize: true`. Apply `object-fit: cover` to the canvas to avoid stretching.
 With `useWorker: true`, restarting after `stop()` requires a new canvas and a new `BarcodeScannerSurface` instance.
 
 | Param              | Type                                                                                    |

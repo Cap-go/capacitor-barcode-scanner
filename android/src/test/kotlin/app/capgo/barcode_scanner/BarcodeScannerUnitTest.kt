@@ -8,6 +8,15 @@ import org.junit.Test
 class BarcodeScannerUnitTest {
 
     @Test
+    fun presentationTimeNeverRegresses() {
+        val clock = PresentationClock()
+        assertEquals(100L, clock.next(100L))
+        assertEquals(100L, clock.next(90L))
+        assertEquals(100L, clock.next(100L))
+        assertEquals(110L, clock.next(110L))
+    }
+
+    @Test
     fun formatMappingRoundTripsAllSupportedFormats() {
         val pairs = listOf(
             "AZTEC" to Barcode.FORMAT_AZTEC,

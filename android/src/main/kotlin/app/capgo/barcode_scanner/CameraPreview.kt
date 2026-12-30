@@ -13,8 +13,18 @@ import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+// Shared across preview replacements because camera timestamps can use a different time base.
+internal class PresentationClock {
+    private var lastNs = Long.MIN_VALUE
+
+    fun next(nowNs: Long = System.nanoTime()): Long {
+        lastNs = maxOf(lastNs, nowNs)
+        return lastNs
+    }
+}
+
 /** Camera-thread-only EGL bridge from a supported Camera2 stream to an arbitrary encoder size. */
-internal class CameraPreview {
+internal class CameraPreview(private val clock: PresentationClock) {
     private val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
     private var context = EGL14.EGL_NO_CONTEXT
     private var window = EGL14.EGL_NO_SURFACE
@@ -94,8 +104,7 @@ internal class CameraPreview {
                 glVertexAttribPointer(position, 2, GL_FLOAT, false, 0, vertices)
                 glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
                 check(glGetError() == GL_NO_ERROR)
-                EGLExt.eglPresentationTimeANDROID(display, window, frame.timestamp)
-                check(EGL14.eglSwapBuffers(display, window))
+                present()
                 submitted()
             } catch (_: RuntimeException) {
                 failed()
@@ -132,7 +141,11 @@ internal class CameraPreview {
         glClearColor(72f / 255, 1f, 128f / 255, 1f)
         glClear(GL_COLOR_BUFFER_BIT)
         check(glGetError() == GL_NO_ERROR)
-        EGLExt.eglPresentationTimeANDROID(display, window, System.nanoTime())
+        present()
+    }
+
+    private fun present() {
+        EGLExt.eglPresentationTimeANDROID(display, window, clock.next())
         check(EGL14.eglSwapBuffers(display, window))
     }
 

@@ -99,7 +99,9 @@ export interface BarcodeScannerSurfaceOptions {
   forwardInput?: boolean;
 
   /**
-   * Automatically resize stream when canvas CSS size changes.
+   * Request a stream resize when the canvas CSS size changes.
+   * Android keeps the encoder size fixed for the session. Use `object-fit: cover`
+   * on the canvas to avoid stretching when aspect ratios differ.
    *
    * @default true
    */

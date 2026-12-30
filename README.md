@@ -26,6 +26,7 @@ We build, improve and fix our plugins with heavy use of AI, so issues usually ge
 
 ## Features
 
+- **Inline GPU-to-Canvas live scanner (`BarcodeScannerSurface`)** — powered by `@capgo/capacitor-native-surface` (`producer: 'barcode-scanner'`). Streams live camera frames straight into any DOM `<canvas>` with full CSS styling (`border-radius`, custom HTML reticles, scrolling, modals on top — no transparent WebView hack) while native Apple Vision (iOS) or Google ML Kit (Android) decodes barcodes and emits `barcodeScanned` events.
 - **Native full-screen camera scanner (`scan()`)** — `AVCaptureSession` + `AVCaptureMetadataOutput` on iOS (with viewfinder reticle, torch toggle, front/back lens selection, and cancel button) and Google Play Services Code Scanner (`GmsBarcodeScanning`) on Android with auto-zoom and torch control.
 - **Static image decoding (`readBarcodesFromImage()`)** — decodes barcodes from local file paths, `file://` / `content://` URIs, or base64 image payloads using Apple Vision (`VNDetectBarcodesRequest`) on iOS, Google ML Kit (`BarcodeScanning`) on Android, and the browser `BarcodeDetector` API on Web.
 - **16 KB page-size ready on Android** — ships with `com.google.mlkit:barcode-scanning:17.3.0` and `com.google.android.gms:play-services-code-scanner:16.1.0`.
@@ -91,6 +92,38 @@ The plugin declares `android.permission.CAMERA` (and optional camera/flash hardw
 - Interactive camera scanning (`scan()`), torch controls, and `openSettings()` are native-only and throw `unimplemented` on Web.
 
 ## Usage
+
+### Inline GPU-to-Canvas live scanner (`BarcodeScannerSurface`)
+
+Render the live camera barcode scanner directly inside any `<canvas>` element with custom CSS (`border-radius`, overlays, modals, scrolling) while native Vision (iOS) / ML Kit (Android) emits `barcodeScanned` events:
+
+```typescript
+import { BarcodeFormat, BarcodeScanner, BarcodeScannerSurface } from '@capgo/capacitor-barcode-scanner';
+
+const canvas = document.querySelector<HTMLCanvasElement>('#scanner-canvas')!;
+
+await BarcodeScanner.requestPermissions();
+
+const scanner = new BarcodeScannerSurface(canvas, {
+  formats: [BarcodeFormat.QR_CODE, BarcodeFormat.EAN_13],
+  lensFacing: 'back',
+  onBarcodeScanned: (event) => {
+    console.log('Scanned:', event.barcode.rawValue, event.barcode.format);
+  },
+});
+
+await scanner.start();
+
+// Control camera and decoding at runtime without restarting the stream
+await scanner.setTorch(true);
+await scanner.setZoom(2);
+await scanner.pauseScanning();
+await scanner.resumeScanning();
+await scanner.flip();
+
+// Stop and release camera + listener when done
+await scanner.stop();
+```
 
 ### Interactive camera scan
 
@@ -210,6 +243,8 @@ This plugin is a focused, lightweight package. If you need a broader native feat
 * [`requestPermissions()`](#requestpermissions)
 * [`openSettings()`](#opensettings)
 * [`getPluginVersion()`](#getpluginversion)
+* [`addListener('barcodeScanned', ...)`](#addlistenerbarcodescanned-)
+* [`removeAllListeners()`](#removealllisteners)
 * [Interfaces](#interfaces)
 * [Type Aliases](#type-aliases)
 * [Enums](#enums)
@@ -372,6 +407,35 @@ Returns the platform implementation version marker.
 --------------------
 
 
+### addListener('barcodeScanned', ...)
+
+```typescript
+addListener(eventName: 'barcodeScanned', listenerFunc: (event: BarcodeScannedEvent) => void) => Promise<PluginListenerHandle>
+```
+
+Listen for live barcodes detected by an active `BarcodeScannerSurface` (`producer: 'barcode-scanner'`).
+
+| Param              | Type                                                                                    |
+| ------------------ | --------------------------------------------------------------------------------------- |
+| **`eventName`**    | <code>'barcodeScanned'</code>                                                           |
+| **`listenerFunc`** | <code>(event: <a href="#barcodescannedevent">BarcodeScannedEvent</a>) =&gt; void</code> |
+
+**Returns:** <code>Promise&lt;<a href="#pluginlistenerhandle">PluginListenerHandle</a>&gt;</code>
+
+--------------------
+
+
+### removeAllListeners()
+
+```typescript
+removeAllListeners() => Promise<void>
+```
+
+Remove all listeners attached to this plugin.
+
+--------------------
+
+
 ### Interfaces
 
 
@@ -462,6 +526,24 @@ Plugin version payload.
 | Prop          | Type                | Description                                                 |
 | ------------- | ------------------- | ----------------------------------------------------------- |
 | **`version`** | <code>string</code> | Version identifier returned by the platform implementation. |
+
+
+#### PluginListenerHandle
+
+| Prop         | Type                                      |
+| ------------ | ----------------------------------------- |
+| **`remove`** | <code>() =&gt; Promise&lt;void&gt;</code> |
+
+
+#### BarcodeScannedEvent
+
+Payload emitted by the `'barcodeScanned'` event when scanning via `BarcodeScannerSurface`.
+
+| Prop            | Type                                        | Description                                                                      |
+| --------------- | ------------------------------------------- | -------------------------------------------------------------------------------- |
+| **`surfaceId`** | <code>string</code>                         | Identifier of the `BarcodeScannerSurface` instance that detected the barcode(s). |
+| **`barcode`**   | <code><a href="#barcode">Barcode</a></code> | Primary detected barcode (first entry in `barcodes`).                            |
+| **`barcodes`**  | <code>Barcode[]</code>                      | All barcodes detected in the frame.                                              |
 
 
 ### Type Aliases

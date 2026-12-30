@@ -28,4 +28,25 @@ class BarcodeScannerTests: XCTestCase {
             "123456789012"
         )
     }
+
+    func testSurfaceProducerCommands() {
+        let producer = BarcodeScannerSurfaceProducer()
+        XCTAssertEqual(producer.producerType, "barcode-scanner")
+        XCTAssertTrue(producer.allowsDynamicBufferSize)
+
+        let pauseResult = producer.handleCommand("pauseScanning", payload: [:])
+        XCTAssertEqual(pauseResult?["paused"] as? Bool, true)
+
+        let resumeResult = producer.handleCommand("resumeScanning", payload: [:])
+        XCTAssertEqual(resumeResult?["paused"] as? Bool, false)
+
+        let torchResult = producer.handleCommand("setTorch", payload: ["enabled": "true"])
+        XCTAssertEqual(torchResult?["enabled"] as? Bool, true)
+
+        let flipResult = producer.handleCommand("flip", payload: ["lensFacing": "front"])
+        XCTAssertEqual(flipResult?["lensFacing"] as? String, "front")
+
+        let zoomResult = producer.handleCommand("setZoom", payload: ["zoom": "2.5"])
+        XCTAssertEqual(zoomResult?["zoom"] as? Double, 2.5)
+    }
 }

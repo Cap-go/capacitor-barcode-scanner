@@ -14,5 +14,6 @@ Pod::Spec.new do |s|
   s.ios.deployment_target = '16.0'
   s.frameworks = 'AVFoundation', 'Vision'
   s.dependency 'Capacitor'
-  s.swift_version = '5.1'
+  s.dependency 'CapgoCapacitorNativeSurface'
+  s.swift_version = '5.9'
 end

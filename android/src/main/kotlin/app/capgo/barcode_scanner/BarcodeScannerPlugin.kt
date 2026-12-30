@@ -4,6 +4,9 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import app.capgo.nativesurface.core.NativeSurfaceManager
+import app.capgo.nativesurface.core.NativeSurfaceRegistry
+import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -27,6 +30,25 @@ class BarcodeScannerPlugin : Plugin() {
 
     override fun load() {
         implementation = BarcodeScanner(context)
+        NativeSurfaceManager.setApplicationContext(context.applicationContext)
+        NativeSurfaceRegistry.registerProducer("barcode-scanner") {
+            BarcodeScannerSurfaceProducer(
+                context = context.applicationContext,
+                onBarcodeScanned = { surfaceId, barcodes ->
+                    notifyBarcodeScanned(surfaceId, barcodes)
+                }
+            )
+        }
+    }
+
+    private fun notifyBarcodeScanned(surfaceId: String, barcodes: JSArray) {
+        if (barcodes.length() == 0) return
+        val payload = JSObject().apply {
+            put("surfaceId", surfaceId)
+            put("barcode", barcodes.opt(0))
+            put("barcodes", barcodes)
+        }
+        notifyListeners("barcodeScanned", payload)
     }
 
     override fun handleOnDestroy() {

@@ -417,6 +417,9 @@ addListener(eventName: 'barcodeScanned', listenerFunc: (event: BarcodeScannedEve
 
 Listen for live barcodes detected by an active `BarcodeScannerSurface` (`producer: 'barcode-scanner'`).
 
+`BarcodeScannerSurface` defaults to `useWorker: false`, so you can reuse the canvas after `stop()`.
+With `useWorker: true`, restarting after `stop()` requires a new canvas and a new `BarcodeScannerSurface` instance.
+
 | Param              | Type                                                                                    |
 | ------------------ | --------------------------------------------------------------------------------------- |
 | **`eventName`**    | <code>'barcodeScanned'</code>                                                           |

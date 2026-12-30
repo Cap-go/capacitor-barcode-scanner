@@ -14,6 +14,7 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
+import java.util.WeakHashMap
 
 @CapacitorPlugin(
     name = "BarcodeScanner",
@@ -26,6 +27,7 @@ import com.getcapacitor.annotation.PermissionCallback
 )
 class BarcodeScannerPlugin : Plugin() {
 
+    private val producers = WeakHashMap<BarcodeScannerSurfaceProducer, Unit>()
     private lateinit var implementation: BarcodeScanner
 
     override fun load() {
@@ -37,8 +39,13 @@ class BarcodeScannerPlugin : Plugin() {
                 onBarcodeScanned = { surfaceId, barcodes ->
                     notifyBarcodeScanned(surfaceId, barcodes)
                 }
-            )
+            ).also { synchronized(producers) { producers[it] = Unit } }
         }
+    }
+
+    override fun handleOnResume() {
+        super.handleOnResume()
+        synchronized(producers) { producers.keys.toList() }.forEach { it.retryCameraIfNeeded() }
     }
 
     private fun notifyBarcodeScanned(surfaceId: String, barcodes: JSArray) {

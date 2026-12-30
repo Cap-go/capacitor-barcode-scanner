@@ -4,9 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.graphics.ImageFormat
-import android.graphics.Paint
 import android.graphics.Rect
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -76,12 +74,11 @@ class BarcodeScannerSurfaceProducer(
     @Volatile private var continuousAfSupported: Boolean = false
 
     private var cameraThread: HandlerThread? = null
-    private var cameraHandler: Handler? = null
+    @Volatile private var cameraHandler: Handler? = null
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
     @Volatile private var imageReader: ImageReader? = null
     @Volatile private var mlkitScanner: MlkitBarcodeScanner? = null
-    private var fallbackThread: Thread? = null
 
     override fun start(config: NativeSurfaceConfig, inputSurface: Surface, onFrameSubmitted: () -> Unit) {
         stop()
@@ -117,7 +114,6 @@ class BarcodeScannerSurfaceProducer(
 
     override fun stop() {
         running.set(false)
-        stopFallbackFeed()
 
         val handler = cameraHandler
         if (handler != null) {
@@ -178,7 +174,6 @@ class BarcodeScannerSurfaceProducer(
                 zoomRatio = 1.0f
                 cameraHandler?.post {
                     if (running.get()) {
-                        stopFallbackFeed()
                         closeCameraResources()
                         openCameraOrFallback()
                     }
@@ -238,6 +233,17 @@ class BarcodeScannerSurfaceProducer(
         return result
     }
 
+    internal fun retryCameraIfNeeded() {
+        val handler = cameraHandler ?: return
+        handler.post {
+            // A reader exists throughout setup and capture. Only retry a failed open.
+            if (running.get() && handler === cameraHandler && imageReader == null) {
+                closeCameraResources()
+                openCameraOrFallback()
+            }
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun openCameraOrFallback() {
         val config = activeConfig ?: return
@@ -273,7 +279,6 @@ class BarcodeScannerSurfaceProducer(
             val target = Size(config.alignedWidth, config.alignedHeight)
             val previewSize = chooseSize(map.getOutputSizes(SurfaceTexture::class.java), target)
             val analysisSize = chooseSize(map.getOutputSizes(ImageFormat.YUV_420_888), previewSize)
-            val front = characteristics.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
             val display = context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
             val reader = ImageReader.newInstance(
                 analysisSize.width,
@@ -293,8 +298,8 @@ class BarcodeScannerSurfaceProducer(
             }
             val bridge = CameraPreview()
             preview = bridge
-            val output = bridge.connect(surface, previewSize, target, handler, {
-                previewRotation(sensorOrientation, display?.rotation ?: Surface.ROTATION_0, front)
+            val output = bridge.connect(surface, previewSize, target, handler, sensorOrientation, config.fps, {
+                display?.rotation ?: Surface.ROTATION_0
             }, {
                 if (current()) frameSubmittedCallback?.invoke()
             }, ::fail)
@@ -559,74 +564,31 @@ class BarcodeScannerSurfaceProducer(
     }
 
     private fun startFallbackFeed(config: NativeSurfaceConfig, surface: Surface) {
-        stopFallbackFeed()
-        val intervalMs = (1000L / config.fps.coerceIn(1, 60)).coerceAtLeast(16L)
-        val colors = intArrayOf(
-            Color.rgb(235, 235, 235),
-            Color.rgb(235, 235, 16),
-            Color.rgb(16, 235, 235),
-            Color.rgb(16, 235, 16),
-            Color.rgb(235, 16, 235),
-            Color.rgb(235, 16, 16),
-            Color.rgb(16, 16, 235)
-        )
-        val thread = Thread({
-            val barPaint = Paint()
-            val scanPaint = Paint().apply {
-                color = Color.rgb(72, 255, 128)
-                strokeWidth = 6f
+        val handler = cameraHandler ?: return
+        val bridge = CameraPreview()
+        preview = bridge
+        // Both feeds own EGL on the same handler. Closing the previous window disconnects
+        // its BufferQueue producer before the next feed opens the encoder surface.
+        val intervalMs = 1000L / config.fps.coerceIn(1, 60)
+        val width = config.alignedWidth
+        val height = config.alignedHeight
+        var scanY = 0
+        fun draw() {
+            if (!running.get() || preview !== bridge || !surface.isValid) return
+            try {
+                bridge.drawPattern(width, height, scanY)
+                frameSubmittedCallback?.invoke()
+                scanY = (scanY + 5) % height
+                handler.postDelayed(::draw, intervalMs)
+            } catch (_: RuntimeException) {
+                closeCameraResources()
             }
-            var frameIndex = 0
-            while (running.get() && surface.isValid) {
-                val canvas = try {
-                    surface.lockHardwareCanvas()
-                } catch (_: Throwable) {
-                    try {
-                        surface.lockCanvas(null)
-                    } catch (_: Throwable) {
-                        break
-                    }
-                }
-                try {
-                    val width = config.alignedWidth.toFloat()
-                    val height = config.alignedHeight.toFloat()
-                    val barWidth = width / colors.size
-                    for (index in colors.indices) {
-                        barPaint.color = colors[index]
-                        canvas.drawRect(index * barWidth, 0f, (index + 1) * barWidth, height, barPaint)
-                    }
-                    val scanY = ((frameIndex * 5) % config.alignedHeight.coerceAtLeast(1)).toFloat()
-                    canvas.drawLine(0f, scanY, width, scanY, scanPaint)
-                    frameIndex++
-                } finally {
-                    try {
-                        surface.unlockCanvasAndPost(canvas)
-                        frameSubmittedCallback?.invoke()
-                    } catch (_: Throwable) {
-                        // Surface released during stop.
-                    }
-                }
-                try {
-                    Thread.sleep(intervalMs)
-                } catch (_: InterruptedException) {
-                    break
-                }
-            }
-        }, "CapgoBarcodeScanner-Fallback").apply {
-            isDaemon = true
-            start()
         }
-        fallbackThread = thread
-    }
-
-    private fun stopFallbackFeed() {
-        val thread = fallbackThread ?: return
-        fallbackThread = null
         try {
-            thread.interrupt()
-            thread.join(400)
-        } catch (_: Throwable) {
-            // Best-effort cleanup.
+            bridge.initializeEgl(surface)
+            draw()
+        } catch (_: RuntimeException) {
+            closeCameraResources()
         }
     }
 
@@ -644,11 +606,6 @@ class BarcodeScannerSurfaceProducer(
     }
 
     companion object {
-        internal fun previewRotation(sensor: Int, displayRotation: Int, front: Boolean): Int {
-            val displayDegrees = displayRotation * 90
-            return (sensor + (if (front) displayDegrees else -displayDegrees) + 360) % 360
-        }
-
         internal fun parseFormats(raw: String?): List<String>? {
             if (raw.isNullOrBlank()) return null
             val parts = raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }

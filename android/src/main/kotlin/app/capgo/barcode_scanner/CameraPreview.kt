@@ -28,7 +28,9 @@ internal class CameraPreview {
         source: Size,
         target: Size,
         handler: Handler,
-        degrees: () -> Int,
+        sensorOrientation: Int,
+        fps: Int,
+        displayRotation: () -> Int,
         submitted: () -> Unit,
         failed: () -> Unit
     ): Surface {
@@ -71,13 +73,16 @@ internal class CameraPreview {
         val stream = SurfaceTexture(names[0])
         texture = stream
         stream.setDefaultBufferSize(source.width, source.height)
+        val pacer = FramePacer(fps)
         stream.setOnFrameAvailableListener({ frame ->
             if (texture !== frame) return@setOnFrameAvailableListener
             try {
                 frame.updateTexImage()
+                if (!pacer.shouldSubmit(frame.timestamp)) return@setOnFrameAvailableListener
+                // Camera2 already includes sensor rotation and front mirroring in this matrix.
                 frame.getTransformMatrix(transform)
-                val angle = degrees()
-                val aspect = if (angle % 180 == 0) source.width.toFloat() / source.height
+                val angle = previewRotation(displayRotation())
+                val aspect = if (!swapsAxes(sensorOrientation, angle)) source.width.toFloat() / source.height
                     else source.height.toFloat() / source.width
                 val scale = aspect * target.height / target.width
                 Matrix.setIdentityM(rotation, 0)
@@ -110,7 +115,28 @@ internal class CameraPreview {
         glDeleteShader(shader)
     }
 
-    private fun initializeEgl(encoder: Surface) {
+    fun drawPattern(width: Int, height: Int, scanY: Int) {
+        glEnable(GL_SCISSOR_TEST)
+        for (index in 0 until 7) {
+            val left = index * width / 7
+            glScissor(left, 0, (index + 1) * width / 7 - left, height)
+            glClearColor(
+                if (index and 2 == 0) 235f / 255 else 16f / 255,
+                if (index and 4 == 0) 235f / 255 else 16f / 255,
+                if (index and 1 == 0) 235f / 255 else 16f / 255,
+                1f
+            )
+            glClear(GL_COLOR_BUFFER_BIT)
+        }
+        glScissor(0, height - scanY - 3, width, 6)
+        glClearColor(72f / 255, 1f, 128f / 255, 1f)
+        glClear(GL_COLOR_BUFFER_BIT)
+        check(glGetError() == GL_NO_ERROR)
+        EGLExt.eglPresentationTimeANDROID(display, window, System.nanoTime())
+        check(EGL14.eglSwapBuffers(display, window))
+    }
+
+    fun initializeEgl(encoder: Surface) {
         check(EGL14.eglInitialize(display, null, 0, null, 0))
         val attributes = intArrayOf(
             EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
@@ -140,5 +166,21 @@ internal class CameraPreview {
         if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
         EGL14.eglReleaseThread()
         EGL14.eglTerminate(display)
+    }
+}
+
+internal fun previewRotation(displayRotation: Int) = (360 - displayRotation * 90) % 360
+
+internal fun swapsAxes(sensorOrientation: Int, angle: Int) = (sensorOrientation + angle) % 180 != 0
+
+internal class FramePacer(fps: Int) {
+    private val interval = 1_000_000_000L / fps.coerceIn(1, 60)
+    private var next = 0L
+
+    fun shouldSubmit(timestamp: Long): Boolean {
+        // Allow sub-millisecond camera jitter without dropping every other frame.
+        if (timestamp + 1_000_000L < next) return false
+        next = if (next == 0L || timestamp - next >= interval) timestamp + interval else next + interval
+        return true
     }
 }

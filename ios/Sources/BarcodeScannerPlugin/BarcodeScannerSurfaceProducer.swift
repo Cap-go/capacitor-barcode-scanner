@@ -19,6 +19,22 @@ import CapgoCapacitorNativeSurface
 /// while running throttled Apple Vision (`VNDetectBarcodesRequest`) decoding on a
 /// background queue and emitting matches via `onBarcodeScanned`.
 public final class BarcodeScannerSurfaceProducer: NSObject, NativeSurfaceProducer {
+    static func rotationAngle(
+        for orientation: UIInterfaceOrientation,
+        position: AVCaptureDevice.Position
+    ) -> CGFloat {
+        switch orientation {
+        case .landscapeLeft:
+            return position == .front ? 0 : 180
+        case .landscapeRight:
+            return position == .front ? 180 : 0
+        case .portraitUpsideDown:
+            return 270
+        default:
+            return 90
+        }
+    }
+
     public let producerType = "barcode-scanner"
     public var allowsDynamicBufferSize: Bool { true }
 
@@ -330,7 +346,7 @@ private extension BarcodeScannerSurfaceProducer {
 
         if let connection = output.connection(with: .video) {
             videoConnection = connection
-            applyConnectionOrientation(connection: connection, interfaceOrientation: .portrait)
+            applyConnectionOrientation(connection: connection, position: device.position, interfaceOrientation: .portrait)
             if device.position == .front, connection.isVideoMirroringSupported {
                 connection.isVideoMirrored = true
             }
@@ -398,9 +414,11 @@ private extension BarcodeScannerSurfaceProducer {
                 .first { $0.activationState == .foregroundActive }
             let interfaceOrientation = activeScene?.interfaceOrientation ?? .portrait
             self?.sessionQueue.async { [weak self] in
-                guard let self = self, let connection = self.videoConnection else { return }
+                guard let self = self, let connection = self.videoConnection,
+                      let device = self.captureDevice else { return }
                 let changed = self.applyConnectionOrientation(
                     connection: connection,
+                    position: device.position,
                     interfaceOrientation: interfaceOrientation
                 )
                 if changed {
@@ -413,10 +431,11 @@ private extension BarcodeScannerSurfaceProducer {
     @discardableResult
     func applyConnectionOrientation(
         connection: AVCaptureConnection,
+        position: AVCaptureDevice.Position,
         interfaceOrientation: UIInterfaceOrientation
     ) -> Bool {
         if #available(iOS 17.0, *) {
-            let angle = Self.rotationAngle(for: interfaceOrientation)
+            let angle = Self.rotationAngle(for: interfaceOrientation, position: position)
             guard connection.isVideoRotationAngleSupported(angle),
                   connection.videoRotationAngle != angle else {
                 return false
@@ -432,19 +451,6 @@ private extension BarcodeScannerSurfaceProducer {
         }
         connection.videoOrientation = target
         return true
-    }
-
-    static func rotationAngle(for orientation: UIInterfaceOrientation) -> CGFloat {
-        switch orientation {
-        case .landscapeLeft:
-            return 180
-        case .landscapeRight:
-            return 0
-        case .portraitUpsideDown:
-            return 270
-        default:
-            return 90
-        }
     }
 
     static func legacyVideoOrientation(for orientation: UIInterfaceOrientation) -> AVCaptureVideoOrientation {

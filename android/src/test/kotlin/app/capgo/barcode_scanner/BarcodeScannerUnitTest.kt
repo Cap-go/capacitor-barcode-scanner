@@ -34,11 +34,22 @@ class BarcodeScannerUnitTest {
     }
 
     @Test
-    fun previewCompensatesForDisplayAndLensRotation() {
-        assertEquals(90, BarcodeScannerSurfaceProducer.previewRotation(90, 0, false))
-        assertEquals(0, BarcodeScannerSurfaceProducer.previewRotation(90, 1, false))
-        assertEquals(0, BarcodeScannerSurfaceProducer.previewRotation(270, 1, true))
-        assertEquals(180, BarcodeScannerSurfaceProducer.previewRotation(90, 3, false))
+    fun previewOnlyRotatesForDisplayButCropsForCombinedOrientation() {
+        assertEquals(listOf(0, 270, 180, 90), (0..3).map(::previewRotation))
+        for (sensor in listOf(0, 90, 180, 270)) {
+            for (display in 0..3) {
+                assertEquals(sensor / 90 % 2 != display % 2, swapsAxes(sensor, previewRotation(display)))
+            }
+        }
+    }
+
+    @Test
+    fun framePacingHandlesJitterAndLongGapsWithoutBursts() {
+        val pacer = FramePacer(10)
+        val submitted = (0 until 30).filter { pacer.shouldSubmit(it * 33_333_333L) }
+        assertEquals((0 until 30 step 3).toList(), submitted)
+        assertEquals(true, pacer.shouldSubmit(5_000_000_000L))
+        assertEquals(false, pacer.shouldSubmit(5_033_333_333L))
     }
 
     @Test

@@ -1,7 +1,18 @@
+import AVFoundation
 import XCTest
 @testable import BarcodeScannerPlugin
 
 class BarcodeScannerTests: XCTestCase {
+    func testPreviewRotationByLens() {
+        let angle = BarcodeScannerSurfaceProducer.rotationAngle(for:position:)
+        XCTAssertEqual(angle(.landscapeLeft, .front), 0)
+        XCTAssertEqual(angle(.landscapeRight, .front), 180)
+        XCTAssertEqual(angle(.landscapeLeft, .back), 180)
+        XCTAssertEqual(angle(.landscapeRight, .back), 0)
+        XCTAssertEqual(angle(.portrait, .front), 90)
+        XCTAssertEqual(angle(.portraitUpsideDown, .back), 270)
+    }
+
     func testGetPluginVersion() {
         let implementation = BarcodeScanner()
         let result = implementation.getPluginVersion()
@@ -14,11 +25,15 @@ class BarcodeScannerTests: XCTestCase {
         XCTAssertTrue(avTypes.contains(.qr))
         XCTAssertTrue(avTypes.contains(.ean13))
 
-        let qrName = BarcodeFormatMapper.formatName(from: .qr, rawValue: "https://capgo.app", requestedFormats: nil)
+        let qrName = BarcodeFormatMapper.formatName(
+            from: AVMetadataObject.ObjectType.qr,
+            rawValue: "https://capgo.app",
+            requestedFormats: nil
+        )
         XCTAssertEqual(qrName, "QR_CODE")
 
         let upcName = BarcodeFormatMapper.formatName(
-            from: .ean13,
+            from: AVMetadataObject.ObjectType.ean13,
             rawValue: "0123456789012",
             requestedFormats: ["UPC_A"]
         )

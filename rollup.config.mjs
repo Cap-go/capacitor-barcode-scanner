@@ -7,8 +7,17 @@ export default {
       name: 'capacitorBarcodeScanner',
       globals: {
         '@capacitor/core': 'capacitorExports',
-        '@capgo/capacitor-native-surface': 'capacitorNativeSurface',
       },
+      plugins: [
+        {
+          name: 'native-surface-browser-global',
+          renderDynamicImport({ targetModuleId }) {
+            if (targetModuleId === '@capgo/capacitor-native-surface') {
+              return { left: 'Promise.resolve(', right: ').then(() => globalThis.capacitorNativeSurface)' };
+            }
+          },
+        },
+      ],
       sourcemap: true,
       inlineDynamicImports: true,
     },

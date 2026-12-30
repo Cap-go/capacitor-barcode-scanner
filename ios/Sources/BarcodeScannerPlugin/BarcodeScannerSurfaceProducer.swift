@@ -45,6 +45,8 @@ public final class BarcodeScannerSurfaceProducer: NSObject, NativeSurfaceProduce
     private var lastScanTime: CFTimeInterval = 0
     private var isScanningPaused = false
     private var isVisionBusy = false
+    private var setupGeneration = 0
+    private var nextFrameTime: CFTimeInterval = 0
     private var isRunning = false
     private var currentPosition: AVCaptureDevice.Position = .back
     private var isTorchEnabled = false
@@ -55,8 +57,7 @@ public final class BarcodeScannerSurfaceProducer: NSObject, NativeSurfaceProduce
     private var fallbackFrameCount: Int = 0
 
     public func start(config: NativeSurfaceConfig, sink: NativeSurfaceSink) throws {
-        applyInitialOptions(from: config)
-        self.sink = sink
+        let generation = applyInitialOptions(from: config)
 
         NotificationCenter.default.addObserver(
             self,
@@ -65,8 +66,9 @@ public final class BarcodeScannerSurfaceProducer: NSObject, NativeSurfaceProduce
             object: nil
         )
 
-        sessionQueue.async { [weak self] in
-            self?.configureAndStartCamera(config: config)
+        sessionQueue.async { [weak self, weak sink] in
+            self?.sink = sink
+            self?.configureAndStartCamera(config: config, generation: generation)
         }
     }
 
@@ -74,12 +76,12 @@ public final class BarcodeScannerSurfaceProducer: NSObject, NativeSurfaceProduce
         NotificationCenter.default.removeObserver(self)
 
         stateLock.lock()
+        setupGeneration += 1
         isRunning = false
         isVisionBusy = false
         stateLock.unlock()
 
-        sessionQueue.async { [weak self] in
-            guard let self = self else { return }
+        sessionQueue.async {
             self.teardownActiveCapture()
             self.sink = nil
         }
@@ -104,7 +106,7 @@ public final class BarcodeScannerSurfaceProducer: NSObject, NativeSurfaceProduce
         }
     }
 
-    private func applyInitialOptions(from config: NativeSurfaceConfig) {
+    private func applyInitialOptions(from config: NativeSurfaceConfig) -> Int {
         let lensValue = (config.options["lensFacing"] ?? config.options["position"] ?? "back").lowercased()
         let formats = Self.parseFormats(config.options["formats"])
         let intervalMs = Double(config.options["scanIntervalMs"] ?? config.options["throttleMs"] ?? "150") ?? 150
@@ -123,7 +125,9 @@ public final class BarcodeScannerSurfaceProducer: NSObject, NativeSurfaceProduce
         self.lastScanTime = 0
         self.isVisionBusy = false
         self.isRunning = true
-        stateLock.unlock()
+        setupGeneration += 1
+        defer { stateLock.unlock() }
+        return setupGeneration
     }
 
     private func teardownActiveCapture() {
@@ -163,6 +167,8 @@ private extension BarcodeScannerSurfaceProducer {
         } else {
             nextPos = currentPos == .front ? .back : .front
         }
+        setupGeneration += 1
+        let generation = setupGeneration
         currentPosition = nextPos
         if nextPos == .front {
             isTorchEnabled = false
@@ -187,13 +193,11 @@ private extension BarcodeScannerSurfaceProducer {
                 options: updatedOptions
             )
             self.stateLock.lock()
-            self.config = nextConfig
-            let stillRunning = self.isRunning
+            let active = self.isRunning && self.setupGeneration == generation
+            if active { self.config = nextConfig }
             self.stateLock.unlock()
-
-            guard stillRunning else { return }
-            self.teardownActiveCapture()
-            self.configureAndStartCamera(config: nextConfig)
+            guard active else { return }
+            self.configureAndStartCamera(config: nextConfig, generation: generation)
         }
         return ["lensFacing": lensName, "position": lensName]
     }
@@ -243,13 +247,15 @@ private extension BarcodeScannerSurfaceProducer {
 // MARK: - Capture Session & Orientation
 
 private extension BarcodeScannerSurfaceProducer {
-    func configureAndStartCamera(config: NativeSurfaceConfig) {
+    func configureAndStartCamera(config: NativeSurfaceConfig, generation: Int) {
         stateLock.lock()
         let position = currentPosition
-        let stillRunning = isRunning
+        let stillRunning = isRunning && setupGeneration == generation
         stateLock.unlock()
         guard stillRunning else { return }
 
+        teardownActiveCapture()
+        nextFrameTime = 0
         let discovery = AVCaptureDevice.DiscoverySession(
             deviceTypes: [.builtInWideAngleCamera, .builtInDualCamera, .builtInTripleCamera],
             mediaType: .video,
@@ -272,7 +278,7 @@ private extension BarcodeScannerSurfaceProducer {
                 self?.sessionQueue.async {
                     guard let self = self else { return }
                     self.stateLock.lock()
-                    let active = self.isRunning
+                    let active = self.isRunning && self.setupGeneration == generation
                     self.stateLock.unlock()
                     guard active else { return }
                     if granted {
@@ -469,7 +475,16 @@ extension BarcodeScannerSurfaceProducer: AVCaptureVideoDataOutputSampleBufferDel
         }
 
         let now = CACurrentMediaTime()
-        activeSink.pushPixelBuffer(pixelBuffer, presentationTimeMs: now * 1000.0)
+        stateLock.lock()
+        let fps = max(1, config?.fps ?? 30)
+        let active = isRunning
+        stateLock.unlock()
+        guard active, connection === videoConnection else { return }
+        if now >= nextFrameTime {
+            let interval = 1.0 / Double(fps)
+            nextFrameTime = (now - nextFrameTime >= interval ? now : nextFrameTime) + interval
+            activeSink.pushPixelBuffer(pixelBuffer, presentationTimeMs: now * 1000.0)
+        }
         scheduleVisionScanIfNeeded(pixelBuffer: pixelBuffer, now: now)
     }
 
@@ -487,6 +502,7 @@ extension BarcodeScannerSurfaceProducer: AVCaptureVideoDataOutputSampleBufferDel
         lastScanTime = now
         let formats = requestedFormats
         let surfaceId = config?.surfaceId ?? ""
+        let generation = setupGeneration
         stateLock.unlock()
 
         visionQueue.async { [weak self] in
@@ -501,7 +517,7 @@ extension BarcodeScannerSurfaceProducer: AVCaptureVideoDataOutputSampleBufferDel
             guard !barcodes.isEmpty else { return }
 
             self.stateLock.lock()
-            let canEmit = self.isRunning && !self.isScanningPaused
+            let canEmit = self.isRunning && !self.isScanningPaused && self.setupGeneration == generation
             self.stateLock.unlock()
 
             if canEmit {
@@ -554,6 +570,7 @@ extension BarcodeScannerSurfaceProducer: AVCaptureVideoDataOutputSampleBufferDel
             rawValue: rawValue,
             requestedFormats: formats
         )
+        if let formats = formats, !formats.isEmpty, !formats.contains(format) { return nil }
         let normalizedValue = BarcodeFormatMapper.normalizedValue(rawValue: rawValue, format: format)
 
         let corners: [[Double]] = [

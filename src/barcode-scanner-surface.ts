@@ -1,9 +1,5 @@
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
-import {
-  NativeSurfaceClient,
-  type SendSurfaceCommandResult,
-  type SurfaceTelemetry,
-} from '@capgo/capacitor-native-surface';
+import type { NativeSurfaceClient, SendSurfaceCommandResult, SurfaceTelemetry } from '@capgo/capacitor-native-surface';
 
 import type { BarcodeFormat, BarcodeScannedEvent, BarcodeScannerPlugin, LensFacing } from './definitions';
 
@@ -90,7 +86,8 @@ export interface BarcodeScannerSurfaceOptions {
   /**
    * Prefer running WebSocket + WebCodecs + WebGL2 inside an OffscreenCanvas Worker.
    *
-   * @default true
+   * Worker mode requires a fresh canvas and scanner after stop().
+   * @default false
    */
   useWorker?: boolean;
 
@@ -138,7 +135,9 @@ export class BarcodeScannerSurface {
 
   private client: NativeSurfaceClient | null = null;
   private listenerHandle: PluginListenerHandle | null = null;
-  private started = false;
+  private transition = Promise.resolve();
+  private startPromise?: Promise<void>;
+  private workerUsed = false;
 
   constructor(canvas: HTMLCanvasElement, options: BarcodeScannerSurfaceOptions = {}) {
     this.canvas = canvas;
@@ -149,9 +148,19 @@ export class BarcodeScannerSurface {
   /**
    * Start streaming the live camera preview into the `<canvas>` and scanning barcodes.
    */
-  public async start(): Promise<void> {
-    if (this.started) return;
-    this.started = true;
+  public start(): Promise<void> {
+    if (this.startPromise) return this.startPromise;
+    const start = this.transition.then(() => this.open());
+    this.startPromise = start;
+    this.transition = start.catch(() => {
+      if (this.startPromise === start) this.startPromise = undefined;
+    });
+    return start;
+  }
+
+  private async open(): Promise<void> {
+    if (this.workerUsed) throw new Error('Worker mode requires a new canvas and BarcodeScannerSurface after stop().');
+    const { NativeSurfaceClient } = await import('@capgo/capacitor-native-surface');
 
     const producerOptions: Record<string, string> = {
       lensFacing: this.options.lensFacing ?? 'back',
@@ -191,7 +200,7 @@ export class BarcodeScannerSurface {
         height: this.options.height,
         fps: this.options.fps ?? 30,
         bitrate: this.options.bitrate ?? 8_000_000,
-        useWorker: this.options.useWorker,
+        useWorker: this.options.useWorker ?? false,
         forwardInput: this.options.forwardInput,
         autoResize: this.options.autoResize,
         options: producerOptions,
@@ -200,13 +209,13 @@ export class BarcodeScannerSurface {
       });
 
       await this.client.start();
+      this.workerUsed = this.options.useWorker === true;
     } catch (error) {
       await this.cleanupListener();
       if (this.client) {
         await this.client.stop().catch(() => undefined);
         this.client = null;
       }
-      this.started = false;
       throw error;
     }
   }
@@ -214,16 +223,18 @@ export class BarcodeScannerSurface {
   /**
    * Stop the live camera stream, release native resources, and remove the internal scan listener.
    */
-  public async stop(): Promise<void> {
-    if (!this.started) return;
-    this.started = false;
-
-    await this.cleanupListener();
-
-    if (this.client) {
-      await this.client.stop();
-      this.client = null;
-    }
+  public stop(): Promise<void> {
+    this.startPromise = undefined;
+    const stop = this.transition.then(async () => {
+      const client = this.client;
+      await this.cleanupListener();
+      if (client) {
+        await client.stop();
+        if (this.client === client) this.client = null;
+      }
+    });
+    this.transition = stop.catch(() => undefined);
+    return stop;
   }
 
   /**

@@ -53,10 +53,10 @@ Then use the following prompt:
 Use the `capacitor-plugins` skill from `cap-go/capacitor-skills` to install the `@capgo/capacitor-barcode-scanner` plugin in my project.
 ```
 
-If you prefer Manual Setup, install the plugin by running the following commands and follow the platform-specific instructions below:
+Install both packages directly in your app before syncing, including when upgrading or using only `scan()`. Android requires the native surface Gradle project. If you use `includePlugins`, list both `@capgo/capacitor-barcode-scanner` and `@capgo/capacitor-native-surface` there.
 
 ```bash
-npm install @capgo/capacitor-barcode-scanner
+npm install @capgo/capacitor-barcode-scanner @capgo/capacitor-native-surface
 npx cap sync
 ```
 
@@ -125,6 +125,8 @@ await scanner.flip();
 await scanner.stop();
 ```
 
+By default you can restart the scanner on the same canvas. With `useWorker: true`, create a new canvas and scanner after stopping because OffscreenCanvas transfer is permanent.
+
 ### Interactive camera scan
 
 ```typescript
@@ -191,7 +193,7 @@ if (available) {
 
 ```bash
 npm uninstall @capacitor-mlkit/barcode-scanning
-npm install @capgo/capacitor-barcode-scanner
+npm install @capgo/capacitor-barcode-scanner @capgo/capacitor-native-surface
 npx cap sync
 ```
 

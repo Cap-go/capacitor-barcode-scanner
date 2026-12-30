@@ -13,7 +13,9 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
-import android.hardware.camera2.TotalCaptureResult
+import android.graphics.SurfaceTexture
+import android.hardware.display.DisplayManager
+import android.view.Display
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
 import android.media.ImageReader
@@ -41,7 +43,7 @@ import kotlin.math.roundToInt
 /**
  * Mode A GPU-to-Canvas live barcode scanner producer (`barcode-scanner`) for Android.
  *
- * Streams live Camera2 frames directly into the hardware MediaCodec input Surface with zero CPU
+ * Rotates and scales live Camera2 frames on the GPU into the hardware MediaCodec input Surface with zero CPU
  * copy while running throttled Google ML Kit barcode detection on an ImageReader YUV_420_888
  * analysis stream and invoking `onBarcodeScanned`.
  */
@@ -54,7 +56,10 @@ class BarcodeScannerSurfaceProducer(
 
     private val running = AtomicBoolean(false)
     private val scanningPaused = AtomicBoolean(false)
-    private val processingFrame = AtomicBoolean(false)
+    private val readerLock = Any()
+    private val busyReaders = mutableSetOf<ImageReader>()
+    private var preview: CameraPreview? = null
+    private var previewSurface: Surface? = null
 
     @Volatile private var activeConfig: NativeSurfaceConfig? = null
     @Volatile private var activeSurface: Surface? = null
@@ -74,8 +79,8 @@ class BarcodeScannerSurfaceProducer(
     private var cameraHandler: Handler? = null
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
-    private var imageReader: ImageReader? = null
-    private var mlkitScanner: MlkitBarcodeScanner? = null
+    @Volatile private var imageReader: ImageReader? = null
+    @Volatile private var mlkitScanner: MlkitBarcodeScanner? = null
     private var fallbackThread: Thread? = null
 
     override fun start(config: NativeSurfaceConfig, inputSurface: Surface, onFrameSubmitted: () -> Unit) {
@@ -94,7 +99,6 @@ class BarcodeScannerSurfaceProducer(
                 ?: 150L
             ).coerceAtLeast(50L)
         scanningPaused.set(parseBool(config.options["paused"]) ?: false)
-        processingFrame.set(false)
         lastScanTimeMs = 0L
         running.set(true)
 
@@ -154,7 +158,6 @@ class BarcodeScannerSurfaceProducer(
         activeSurface = null
         activeConfig = null
         frameSubmittedCallback = null
-        processingFrame.set(false)
     }
 
     override fun handleCommand(command: String, payload: Map<String, String>): Map<String, Any>? {
@@ -197,7 +200,8 @@ class BarcodeScannerSurfaceProducer(
                     payload["zoom"]?.toFloatOrNull()
                         ?: payload["factor"]?.toFloatOrNull()
                         ?: 1.0f
-                    ).coerceIn(1.0f, maxZoomRatio.coerceAtLeast(1.0f))
+                    ).coerceAtLeast(1.0f)
+                // Return the request. The selected camera clamps it when building the repeating request.
                 zoomRatio = requestedZoom
                 cameraHandler?.post {
                     if (running.get()) {
@@ -264,66 +268,83 @@ class BarcodeScannerSurfaceProducer(
         try {
             val characteristics = cameraManager.getCameraCharacteristics(cameraId)
             readCameraCharacteristics(characteristics)
-            val analysisSize = chooseAnalysisSize(characteristics, config.alignedWidth, config.alignedHeight)
+            val handler = cameraHandler ?: return
+            val map = requireNotNull(characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP))
+            val target = Size(config.alignedWidth, config.alignedHeight)
+            val previewSize = chooseSize(map.getOutputSizes(SurfaceTexture::class.java), target)
+            val analysisSize = chooseSize(map.getOutputSizes(ImageFormat.YUV_420_888), previewSize)
+            val front = characteristics.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
+            val display = context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
             val reader = ImageReader.newInstance(
                 analysisSize.width,
                 analysisSize.height,
                 ImageFormat.YUV_420_888,
                 2
             )
-            reader.setOnImageAvailableListener({ r -> processAvailableImage(r) }, cameraHandler)
             imageReader = reader
+            reader.setOnImageAvailableListener({ r -> processAvailableImage(r) }, handler)
+
+            // Each open owns a unique reader, including while openCamera is still pending.
+            fun current() = running.get() && imageReader === reader
+            fun fail() {
+                if (!current()) return
+                closeCameraResources()
+                if (running.get()) startFallbackFeed(config, surface)
+            }
+            val bridge = CameraPreview()
+            preview = bridge
+            val output = bridge.connect(surface, previewSize, target, handler, {
+                previewRotation(sensorOrientation, display?.rotation ?: Surface.ROTATION_0, front)
+            }, {
+                if (current()) frameSubmittedCallback?.invoke()
+            }, ::fail)
+            previewSurface = output
 
             cameraManager.openCamera(
                 cameraId,
                 object : CameraDevice.StateCallback() {
                     override fun onOpened(camera: CameraDevice) {
-                        if (!running.get()) {
+                        if (!current()) {
                             camera.close()
                             return
                         }
                         cameraDevice = camera
-                        createCaptureSession(camera, surface, reader.surface)
+                        createCaptureSession(camera, output, reader.surface, ::fail)
                     }
 
-                    override fun onDisconnected(camera: CameraDevice) {
-                        camera.close()
-                        if (cameraDevice === camera) {
-                            cameraDevice = null
-                        }
-                    }
+                    override fun onDisconnected(camera: CameraDevice) = lost(camera)
 
-                    override fun onError(camera: CameraDevice, error: Int) {
-                        camera.close()
-                        if (cameraDevice === camera) {
-                            cameraDevice = null
-                        }
-                        if (running.get()) {
-                            startFallbackFeed(config, surface)
+                    override fun onError(camera: CameraDevice, error: Int) = lost(camera)
+
+                    private fun lost(camera: CameraDevice) {
+                        if (current() && (cameraDevice == null || cameraDevice === camera)) {
+                            if (cameraDevice == null) camera.close()
+                            fail()
+                        } else {
+                            camera.close()
                         }
                     }
                 },
-                cameraHandler
+                handler
             )
         } catch (_: Throwable) {
             closeCameraResources()
-            if (running.get()) {
-                startFallbackFeed(config, surface)
-            }
+            if (running.get()) startFallbackFeed(config, surface)
         }
     }
 
     private fun createCaptureSession(
         camera: CameraDevice,
         encoderSurface: Surface,
-        analysisSurface: Surface
+        analysisSurface: Surface,
+        fail: () -> Unit
     ) {
         val handler = cameraHandler ?: return
         if (!running.get() || !encoderSurface.isValid) return
 
         val stateCallback = object : CameraCaptureSession.StateCallback() {
             override fun onConfigured(session: CameraCaptureSession) {
-                if (!running.get()) {
+                if (!running.get() || cameraDevice !== camera) {
                     session.close()
                     return
                 }
@@ -333,10 +354,7 @@ class BarcodeScannerSurfaceProducer(
 
             override fun onConfigureFailed(session: CameraCaptureSession) {
                 session.close()
-                val config = activeConfig
-                if (running.get() && config != null) {
-                    startFallbackFeed(config, encoderSurface)
-                }
+                fail()
             }
         }
 
@@ -356,17 +374,14 @@ class BarcodeScannerSurfaceProducer(
                 camera.createCaptureSession(targets, stateCallback, handler)
             }
         } catch (_: Throwable) {
-            val config = activeConfig
-            if (running.get() && config != null) {
-                startFallbackFeed(config, encoderSurface)
-            }
+            fail()
         }
     }
 
     private fun applyRepeatingRequest() {
         val camera = cameraDevice ?: return
         val session = captureSession ?: return
-        val encoderSurface = activeSurface ?: return
+        val encoderSurface = previewSurface ?: return
         val analysisSurface = imageReader?.surface ?: return
         if (!running.get() || !encoderSurface.isValid) return
 
@@ -390,19 +405,7 @@ class BarcodeScannerSurfaceProducer(
                 applyZoomToRequest(this)
             }
 
-            session.setRepeatingRequest(
-                builder.build(),
-                object : CameraCaptureSession.CaptureCallback() {
-                    override fun onCaptureCompleted(
-                        session: CameraCaptureSession,
-                        request: CaptureRequest,
-                        result: TotalCaptureResult
-                    ) {
-                        frameSubmittedCallback?.invoke()
-                    }
-                },
-                cameraHandler
-            )
+            session.setRepeatingRequest(builder.build(), null, cameraHandler)
         } catch (_: Throwable) {
             // Best-effort repeating request update.
         }
@@ -430,6 +433,7 @@ class BarcodeScannerSurfaceProducer(
     }
 
     private fun processAvailableImage(reader: ImageReader) {
+        if (reader !== imageReader || !running.get()) return
         val image = try {
             reader.acquireLatestImage()
         } catch (_: Throwable) {
@@ -444,35 +448,34 @@ class BarcodeScannerSurfaceProducer(
         }
 
         val nowMs = SystemClock.elapsedRealtime()
-        if (nowMs - lastScanTimeMs < scanIntervalMs || !processingFrame.compareAndSet(false, true)) {
+        if (nowMs - lastScanTimeMs < scanIntervalMs || !synchronized(readerLock) { busyReaders.add(reader) }) {
             image.close()
             return
         }
         lastScanTimeMs = nowMs
 
-        val inputImage = try {
-            InputImage.fromMediaImage(image, sensorOrientation)
-        } catch (_: Throwable) {
+        fun releaseFrame() {
             image.close()
-            processingFrame.set(false)
-            return
+            synchronized(readerLock) {
+                busyReaders.remove(reader)
+                if (reader !== imageReader) reader.close()
+            }
         }
 
-        val surfaceId = config.surfaceId
-        scanner.process(inputImage)
-            .addOnSuccessListener { detected ->
-                if (detected.isNotEmpty() && running.get() && !scanningPaused.get()) {
-                    val resultArray = JSArray()
-                    for (barcode in detected) {
-                        resultArray.put(BarcodeScanner.barcodeToJSObject(barcode))
-                    }
-                    onBarcodeScanned(surfaceId, resultArray)
-                }
-            }
-            .addOnCompleteListener {
-                image.close()
-                processingFrame.set(false)
-            }
+        val task = try {
+            scanner.process(InputImage.fromMediaImage(image, sensorOrientation))
+        } catch (_: RuntimeException) {
+            releaseFrame()
+            return
+        }
+        task.addOnCompleteListener {
+            releaseFrame()
+            if (!it.isSuccessful || reader !== imageReader || scanner !== mlkitScanner ||
+                !running.get() || scanningPaused.get() || it.result.isEmpty()) return@addOnCompleteListener
+            val results = JSArray()
+            for (barcode in it.result) results.put(BarcodeScanner.barcodeToJSObject(barcode))
+            onBarcodeScanned(config.surfaceId, results)
+        }
     }
 
     private fun readCameraCharacteristics(characteristics: CameraCharacteristics) {
@@ -514,27 +517,23 @@ class BarcodeScannerSurfaceProducer(
         }
     }
 
-    private fun chooseAnalysisSize(
-        characteristics: CameraCharacteristics,
-        targetWidth: Int,
-        targetHeight: Int
-    ): Size {
-        val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-        val choices = map?.getOutputSizes(ImageFormat.YUV_420_888)
-        if (choices.isNullOrEmpty()) {
-            return Size(targetWidth.coerceAtMost(1280), targetHeight.coerceAtMost(720))
-        }
-        val cappedWidth = targetWidth.coerceAtMost(1280)
-        val cappedHeight = targetHeight.coerceAtMost(720)
-        val targetArea = cappedWidth * cappedHeight
-        return choices
-            .filter { it.width <= 1280 && it.height <= 960 }
+    private fun chooseSize(choices: Array<Size>?, target: Size): Size {
+        require(!choices.isNullOrEmpty())
+        val targetArea = target.width * target.height
+        return choices.filter { it.width <= 1280 && it.height <= 960 }
             .minByOrNull { abs(it.width * it.height - targetArea) }
-            ?: choices.minByOrNull { it.width * it.height }
-            ?: Size(640, 480)
+            ?: choices.minBy { it.width * it.height }
     }
 
     private fun closeCameraResources() {
+        synchronized(readerLock) {
+            imageReader?.let { reader ->
+                reader.setOnImageAvailableListener(null, null)
+                imageReader = null
+                // The completion callback owns the last reference while ML Kit reads this frame.
+                if (reader !in busyReaders) reader.close()
+            }
+        }
         try {
             captureSession?.stopRepeating()
         } catch (_: Throwable) {
@@ -554,12 +553,9 @@ class BarcodeScannerSurfaceProducer(
         }
         cameraDevice = null
 
-        try {
-            imageReader?.close()
-        } catch (_: Throwable) {
-            // Ignore errors during teardown.
-        }
-        imageReader = null
+        preview?.close()
+        preview = null
+        previewSurface = null
     }
 
     private fun startFallbackFeed(config: NativeSurfaceConfig, surface: Surface) {
@@ -648,6 +644,11 @@ class BarcodeScannerSurfaceProducer(
     }
 
     companion object {
+        internal fun previewRotation(sensor: Int, displayRotation: Int, front: Boolean): Int {
+            val displayDegrees = displayRotation * 90
+            return (sensor + (if (front) displayDegrees else -displayDegrees) + 360) % 360
+        }
+
         internal fun parseFormats(raw: String?): List<String>? {
             if (raw.isNullOrBlank()) return null
             val parts = raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }

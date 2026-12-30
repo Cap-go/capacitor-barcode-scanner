@@ -34,6 +34,14 @@ class BarcodeScannerUnitTest {
     }
 
     @Test
+    fun previewCompensatesForDisplayAndLensRotation() {
+        assertEquals(90, BarcodeScannerSurfaceProducer.previewRotation(90, 0, false))
+        assertEquals(0, BarcodeScannerSurfaceProducer.previewRotation(90, 1, false))
+        assertEquals(0, BarcodeScannerSurfaceProducer.previewRotation(270, 1, true))
+        assertEquals(180, BarcodeScannerSurfaceProducer.previewRotation(90, 3, false))
+    }
+
+    @Test
     fun surfaceProducerOptionParsersHandleValidAndBlankInputs() {
         assertEquals(listOf("QR_CODE", "EAN_13"), BarcodeScannerSurfaceProducer.parseFormats("QR_CODE, EAN_13"))
         assertNull(BarcodeScannerSurfaceProducer.parseFormats("   "))

@@ -101,6 +101,9 @@ export interface Barcode {
 
   /**
    * Optional corner points of the detected barcode bounding polygon as `[x, y]` pairs.
+   * Android live scans use streamed frame pixels from the top left, after rotation,
+   * front-camera mirroring and center cropping. Cropped points may lie outside the frame.
+   * Scale to the displayed canvas size when drawing a CSS overlay.
    */
   cornerPoints?: CornerPoint[];
 }

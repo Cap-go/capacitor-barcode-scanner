@@ -53,6 +53,30 @@ class BarcodeScannerUnitTest {
     }
 
     @Test
+    fun canvasPointsFollowRotationAndFrontReflection() {
+        for (display in 0..3) {
+            val back = CanvasMapping(640, 480, 480, 640, 90, display, false)
+            val front = CanvasMapping(640, 480, 480, 640, 270, display, true)
+            assertEquals(listOf(90, 0, 270, 180)[display], back.rotation)
+            assertEquals(listOf(270, 0, 90, 180)[display], front.rotation)
+            val x = if (display % 2 == 0) 120 else 230
+            val y = if (display % 2 == 0) 160 else 120
+            assertEquals(120.0 to 160.0, back.map(x, y))
+            assertEquals(360.0 to 160.0, front.map(x, y))
+        }
+    }
+
+    @Test
+    fun canvasCropPreservesOffscreenCornersAndFractionalPixels() {
+        val wide = CanvasMapping(640, 480, 960, 540, 0, 0, false)
+        assertEquals(1.5 to -90.0, wide.map(1, 0))
+        assertEquals(960.0 to 630.0, wide.map(640, 480))
+        val tall = CanvasMapping(640, 480, 540, 960, 90, 0, true)
+        assertEquals(630.0 to 0.0, tall.map(0, 0))
+        assertEquals(-90.0 to 960.0, tall.map(480, 640))
+    }
+
+    @Test
     fun framePacingHandlesJitterAndLongGapsWithoutBursts() {
         val pacer = FramePacer(10)
         val submitted = (0 until 30).filter { pacer.shouldSubmit(it * 33_333_333L) }

@@ -51,6 +51,9 @@ public final class BarcodeScannerSurfaceProducer: NSObject, NativeSurfaceProduce
     private let stateLock = NSLock()
 
     private weak var sink: NativeSurfaceSink?
+    // Access the scene and its observation only on the main queue.
+    private weak var observedScene: UIWindowScene?
+    private var geometryObservation: NSKeyValueObservation?
     private weak var videoConnection: AVCaptureConnection?
     private var captureSession: AVCaptureSession?
     private var captureDevice: AVCaptureDevice?
@@ -75,12 +78,14 @@ public final class BarcodeScannerSurfaceProducer: NSObject, NativeSurfaceProduce
     public func start(config: NativeSurfaceConfig, sink: NativeSurfaceSink) throws {
         let generation = applyInitialOptions(from: config)
 
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleOrientationChange),
-            name: UIDevice.orientationDidChangeNotification,
-            object: nil
-        )
+        for name in [UIDevice.orientationDidChangeNotification, UIScene.didActivateNotification] {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleOrientationChange),
+                name: name,
+                object: nil
+            )
+        }
 
         sessionQueue.async { [weak self, weak sink] in
             self?.sink = sink
@@ -88,8 +93,16 @@ public final class BarcodeScannerSurfaceProducer: NSObject, NativeSurfaceProduce
         }
     }
 
+    public func resize(width: Int, height: Int) {
+        handleOrientationChange()
+    }
+
     public func stop() {
         NotificationCenter.default.removeObserver(self)
+        DispatchQueue.main.async { [weak self] in
+            self?.geometryObservation = nil
+            self?.observedScene = nil
+        }
 
         stateLock.lock()
         setupGeneration += 1
@@ -346,9 +359,9 @@ private extension BarcodeScannerSurfaceProducer {
 
         if let connection = output.connection(with: .video) {
             videoConnection = connection
-            applyConnectionOrientation(connection: connection, position: device.position, interfaceOrientation: .portrait)
-            if device.position == .front, connection.isVideoMirroringSupported {
-                connection.isVideoMirrored = true
+            if connection.isVideoMirroringSupported {
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = device.position == .front
             }
         }
 
@@ -409,11 +422,22 @@ private extension BarcodeScannerSurfaceProducer {
 
     @objc func handleOrientationChange() {
         DispatchQueue.main.async { [weak self] in
-            let activeScene = UIApplication.shared.connectedScenes
-                .compactMap { $0 as? UIWindowScene }
-                .first { $0.activationState == .foregroundActive }
-            let interfaceOrientation = activeScene?.interfaceOrientation ?? .portrait
-            self?.sessionQueue.async { [weak self] in
+            guard let self else { return }
+            self.stateLock.lock()
+            let running = self.isRunning
+            self.stateLock.unlock()
+            guard running, let activeScene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive }) else { return }
+            if self.observedScene !== activeScene {
+                self.observedScene = activeScene
+                self.geometryObservation = activeScene.observe(\.effectiveGeometry) { [weak self] _, _ in
+                    self?.handleOrientationChange()
+                }
+            }
+            let interfaceOrientation = activeScene.effectiveGeometry.interfaceOrientation
+            guard interfaceOrientation != .unknown else { return }
+            self.sessionQueue.async { [weak self] in
                 guard let self = self, let connection = self.videoConnection,
                       let device = self.captureDevice else { return }
                 let changed = self.applyConnectionOrientation(

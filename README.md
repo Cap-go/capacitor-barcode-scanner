@@ -471,12 +471,12 @@ Result returned by `scan()`.
 
 A single detected barcode result.
 
-| Prop               | Type                                                    | Description                                                                        |
-| ------------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| **`rawValue`**     | <code>string</code>                                     | Raw decoded string value of the barcode.                                           |
-| **`displayValue`** | <code>string</code>                                     | Human-readable display value of the barcode.                                       |
-| **`format`**       | <code><a href="#barcodeformat">BarcodeFormat</a></code> | Detected barcode symbology format.                                                 |
-| **`cornerPoints`** | <code>CornerPoint[]</code>                              | Optional corner points of the detected barcode bounding polygon as `[x, y]` pairs. |
+| Prop               | Type                                                    | Description                                                                                                                                                                                                                                                                                                             |
+| ------------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`rawValue`**     | <code>string</code>                                     | Raw decoded string value of the barcode.                                                                                                                                                                                                                                                                                |
+| **`displayValue`** | <code>string</code>                                     | Human-readable display value of the barcode.                                                                                                                                                                                                                                                                            |
+| **`format`**       | <code><a href="#barcodeformat">BarcodeFormat</a></code> | Detected barcode symbology format.                                                                                                                                                                                                                                                                                      |
+| **`cornerPoints`** | <code>CornerPoint[]</code>                              | Optional corner points of the detected barcode bounding polygon as `[x, y]` pairs. Android live scans use streamed frame pixels from the top left, after rotation, front-camera mirroring and center cropping. Cropped points may lie outside the frame. Scale to the displayed canvas size when drawing a CSS overlay. |
 
 
 #### ScanOptions

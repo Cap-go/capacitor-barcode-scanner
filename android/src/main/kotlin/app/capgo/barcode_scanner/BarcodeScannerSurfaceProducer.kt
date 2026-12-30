@@ -278,17 +278,20 @@ class BarcodeScannerSurfaceProducer(
             val handler = cameraHandler ?: return
             val map = requireNotNull(characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP))
             val target = Size(config.alignedWidth, config.alignedHeight)
-            val previewSize = chooseSize(map.getOutputSizes(SurfaceTexture::class.java), target)
-            val analysisSize = chooseSize(map.getOutputSizes(ImageFormat.YUV_420_888), previewSize)
+            // Equal stream sizes give both outputs the same sensor crop.
+            val yuvSizes = map.getOutputSizes(ImageFormat.YUV_420_888).toSet()
+            val previewSize = chooseSize(map.getOutputSizes(SurfaceTexture::class.java).filter { it in yuvSizes }, target)
+            val front = characteristics.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
             val display = context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
             val reader = ImageReader.newInstance(
-                analysisSize.width,
-                analysisSize.height,
+                previewSize.width,
+                previewSize.height,
                 ImageFormat.YUV_420_888,
                 2
             )
             imageReader = reader
-            reader.setOnImageAvailableListener({ r -> processAvailableImage(r) }, handler)
+            fun displayRotation() = display?.rotation ?: Surface.ROTATION_0
+            reader.setOnImageAvailableListener({ r -> processAvailableImage(r, front, displayRotation()) }, handler)
 
             // Each open owns a unique reader, including while openCamera is still pending.
             fun current() = running.get() && imageReader === reader
@@ -299,9 +302,7 @@ class BarcodeScannerSurfaceProducer(
             }
             val bridge = CameraPreview(presentationClock)
             preview = bridge
-            val output = bridge.connect(surface, previewSize, target, handler, sensorOrientation, config.fps, {
-                display?.rotation ?: Surface.ROTATION_0
-            }, {
+            val output = bridge.connect(surface, previewSize, target, handler, sensorOrientation, config.fps, ::displayRotation, {
                 if (current()) frameSubmittedCallback?.invoke()
             }, ::fail)
             previewSurface = output
@@ -438,7 +439,7 @@ class BarcodeScannerSurfaceProducer(
         )
     }
 
-    private fun processAvailableImage(reader: ImageReader) {
+    private fun processAvailableImage(reader: ImageReader, front: Boolean, displayRotation: Int) {
         if (reader !== imageReader || !running.get()) return
         val image = try {
             reader.acquireLatestImage()
@@ -468,8 +469,12 @@ class BarcodeScannerSurfaceProducer(
             }
         }
 
+        val mapping = CanvasMapping(
+            image.width, image.height, config.alignedWidth, config.alignedHeight,
+            sensorOrientation, displayRotation, front
+        )
         val task = try {
-            scanner.process(InputImage.fromMediaImage(image, sensorOrientation))
+            scanner.process(InputImage.fromMediaImage(image, mapping.rotation))
         } catch (_: RuntimeException) {
             releaseFrame()
             return
@@ -479,7 +484,7 @@ class BarcodeScannerSurfaceProducer(
             if (!it.isSuccessful || reader !== imageReader || scanner !== mlkitScanner ||
                 !running.get() || scanningPaused.get() || it.result.isEmpty()) return@addOnCompleteListener
             val results = JSArray()
-            for (barcode in it.result) results.put(BarcodeScanner.barcodeToJSObject(barcode))
+            for (barcode in it.result) results.put(BarcodeScanner.barcodeToJSObject(barcode, mapping))
             onBarcodeScanned(config.surfaceId, results)
         }
     }
@@ -523,8 +528,8 @@ class BarcodeScannerSurfaceProducer(
         }
     }
 
-    private fun chooseSize(choices: Array<Size>?, target: Size): Size {
-        require(!choices.isNullOrEmpty())
+    private fun chooseSize(choices: List<Size>, target: Size): Size {
+        require(choices.isNotEmpty())
         val targetArea = target.width * target.height
         return choices.filter { it.width <= 1280 && it.height <= 960 }
             .minByOrNull { abs(it.width * it.height - targetArea) }

@@ -204,7 +204,7 @@ class BarcodeScanner(private val context: Context) {
     }
 
     companion object {
-        internal fun barcodeToJSObject(barcode: Barcode): JSObject {
+        internal fun barcodeToJSObject(barcode: Barcode, mapping: CanvasMapping? = null): JSObject {
             val rawValue = barcode.rawValue ?: ""
             val displayValue = barcode.displayValue ?: rawValue
             val obj = JSObject().apply {
@@ -217,9 +217,10 @@ class BarcodeScanner(private val context: Context) {
             if (cornerPoints != null && cornerPoints.isNotEmpty()) {
                 val cornersArray = JSArray()
                 for (point in cornerPoints) {
+                    val (x, y) = mapping?.map(point.x, point.y) ?: (point.x to point.y)
                     val pair = JSArray().apply {
-                        put(point.x)
-                        put(point.y)
+                        put(x)
+                        put(y)
                     }
                     cornersArray.put(pair)
                 }

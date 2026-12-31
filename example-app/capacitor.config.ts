@@ -7,6 +7,9 @@ const config: CapacitorConfig = {
   appName: '@capgo/capacitor-barcode-scanner',
   webDir: 'dist',
   plugins: {
+    BarcodeScanner: {
+      nativeSurface: true,
+    },
     CapacitorUpdater: {
       appId: 'app.capgo.barcodescanner',
       autoUpdate: true,

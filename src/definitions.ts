@@ -1,6 +1,19 @@
 import type { PermissionState, PluginListenerHandle } from '@capacitor/core';
 
 /**
+ * Plugin options read from `plugins.BarcodeScanner` in your Capacitor config.
+ */
+export interface BarcodeScannerConfig {
+  /**
+   * Compile in the inline GPU-to-canvas scanner (`BarcodeScannerSurface`, built on Native Surface).
+   * Disabled by default. Run `bunx cap sync` and rebuild the native app after changing it.
+   * Nothing else to install: the sync hook adds the native code on iOS and Android.
+   * @default false
+   */
+  nativeSurface?: boolean;
+}
+
+/**
  * Supported 1D and 2D barcode formats across iOS (AVFoundation / Vision), Android (Google ML Kit), and Web (BarcodeDetector).
  */
 export enum BarcodeFormat {

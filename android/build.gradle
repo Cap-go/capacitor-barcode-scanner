@@ -18,6 +18,8 @@ buildscript {
 
 apply plugin: 'com.android.library'
 
+def nativeSurface = findProject(':capgo-capacitor-native-surface')
+
 android {
     namespace = "app.capgo.barcode_scanner"
     compileSdk = project.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 37
@@ -30,6 +32,19 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    sourceSets {
+        main {
+            kotlin.srcDir nativeSurface ? 'src/surface/kotlin' : 'src/withoutSurface/kotlin'
+            if (!nativeSurface) {
+                kotlin.exclude '**/BarcodeScannerSurfaceProducer.kt'
+            }
+        }
+        test {
+            if (!nativeSurface) {
+                kotlin.exclude '**/BarcodeScannerSurfaceProducerTest.kt'
+            }
         }
     }
     lint {
@@ -50,7 +65,7 @@ dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
     implementation project(':capacitor-android')
     annotationProcessor project(':capacitor-android')
-    implementation project(':capgo-capacitor-native-surface')
+    if (nativeSurface) implementation nativeSurface
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.core:core-ktx:$androidxCoreKTXVersion"
     implementation "com.google.mlkit:barcode-scanning:17.3.0"

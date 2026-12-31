@@ -84,21 +84,4 @@ class BarcodeScannerUnitTest {
         assertEquals(true, pacer.shouldSubmit(5_000_000_000L))
         assertEquals(false, pacer.shouldSubmit(5_033_333_333L))
     }
-
-    @Test
-    fun surfaceProducerOptionParsersHandleValidAndBlankInputs() {
-        assertEquals(listOf("QR_CODE", "EAN_13"), BarcodeScannerSurfaceProducer.parseFormats("QR_CODE, EAN_13"))
-        assertNull(BarcodeScannerSurfaceProducer.parseFormats("   "))
-        assertNull(BarcodeScannerSurfaceProducer.parseFormats(null))
-
-        assertEquals("front", BarcodeScannerSurfaceProducer.parseLensFacing("FRONT"))
-        assertEquals("back", BarcodeScannerSurfaceProducer.parseLensFacing("back"))
-        assertEquals("back", BarcodeScannerSurfaceProducer.parseLensFacing(null))
-
-        assertEquals(true, BarcodeScannerSurfaceProducer.parseBool("true"))
-        assertEquals(true, BarcodeScannerSurfaceProducer.parseBool("1"))
-        assertEquals(false, BarcodeScannerSurfaceProducer.parseBool("false"))
-        assertEquals(false, BarcodeScannerSurfaceProducer.parseBool("0"))
-        assertNull(BarcodeScannerSurfaceProducer.parseBool("maybe"))
-    }
 }

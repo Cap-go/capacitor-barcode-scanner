@@ -3,6 +3,12 @@ import Capacitor
 import Foundation
 import UIKit
 
+#if canImport(CapgoNativeSurfaceCore)
+import CapgoNativeSurfaceCore
+#elseif canImport(CapgoCapacitorNativeSurface)
+import CapgoCapacitorNativeSurface
+#endif
+
 @objc(BarcodeScannerPlugin)
 public class BarcodeScannerPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "BarcodeScannerPlugin"
@@ -22,6 +28,28 @@ public class BarcodeScannerPlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     private let implementation = BarcodeScanner()
+
+    override public func load() {
+        super.load()
+        #if canImport(CapgoNativeSurfaceCore) || canImport(CapgoCapacitorNativeSurface)
+        NativeSurfaceRegistry.shared.registerProducer(type: "barcode-scanner") { [weak self] in
+            let producer = BarcodeScannerSurfaceProducer()
+            producer.onBarcodeScanned = { [weak self] surfaceId, barcodes in
+                self?.notifyBarcodeScanned(surfaceId: surfaceId, barcodes: barcodes)
+            }
+            return producer
+        }
+        #endif
+    }
+
+    private func notifyBarcodeScanned(surfaceId: String, barcodes: [[String: Any]]) {
+        guard let first = barcodes.first else { return }
+        notifyListeners("barcodeScanned", data: [
+            "surfaceId": surfaceId,
+            "barcode": first,
+            "barcodes": barcodes
+        ])
+    }
 
     @objc func scan(_ call: CAPPluginCall) {
         let formats = call.getArray("formats", String.self)

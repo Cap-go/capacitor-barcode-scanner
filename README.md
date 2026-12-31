@@ -26,6 +26,7 @@ We build, improve and fix our plugins with heavy use of AI, so issues usually ge
 
 ## Features
 
+- **Inline GPU-to-Canvas live scanner (`BarcodeScannerSurface`)** — powered by `@capgo/capacitor-native-surface` (`producer: 'barcode-scanner'`). Streams live camera frames straight into any DOM `<canvas>` with full CSS styling (`border-radius`, custom HTML reticles, scrolling, modals on top — no transparent WebView hack) while native Apple Vision (iOS) or Google ML Kit (Android) decodes barcodes and emits `barcodeScanned` events.
 - **Native full-screen camera scanner (`scan()`)** — `AVCaptureSession` + `AVCaptureMetadataOutput` on iOS (with viewfinder reticle, torch toggle, front/back lens selection, and cancel button) and Google Play Services Code Scanner (`GmsBarcodeScanning`) on Android with auto-zoom and torch control.
 - **Static image decoding (`readBarcodesFromImage()`)** — decodes barcodes from local file paths, `file://` / `content://` URIs, or base64 image payloads using Apple Vision (`VNDetectBarcodesRequest`) on iOS, Google ML Kit (`BarcodeScanning`) on Android, and the browser `BarcodeDetector` API on Web.
 - **16 KB page-size ready on Android** — ships with `com.google.mlkit:barcode-scanning:17.3.0` and `com.google.android.gms:play-services-code-scanner:16.1.0`.
@@ -52,10 +53,10 @@ Then use the following prompt:
 Use the `capacitor-plugins` skill from `cap-go/capacitor-skills` to install the `@capgo/capacitor-barcode-scanner` plugin in my project.
 ```
 
-If you prefer Manual Setup, install the plugin by running the following commands and follow the platform-specific instructions below:
+Install both packages directly in your app before syncing, including when upgrading or using only `scan()`. Android requires the native surface Gradle project. If you use `includePlugins`, list both `@capgo/capacitor-barcode-scanner` and `@capgo/capacitor-native-surface` there.
 
 ```bash
-npm install @capgo/capacitor-barcode-scanner
+npm install @capgo/capacitor-barcode-scanner @capgo/capacitor-native-surface
 npx cap sync
 ```
 
@@ -91,6 +92,50 @@ The plugin declares `android.permission.CAMERA` (and optional camera/flash hardw
 - Interactive camera scanning (`scan()`), torch controls, and `openSettings()` are native-only and throw `unimplemented` on Web.
 
 ## Usage
+
+### Inline GPU-to-Canvas live scanner (`BarcodeScannerSurface`)
+
+Render the live camera barcode scanner directly inside any `<canvas>` element with custom CSS (`border-radius`, overlays, modals, scrolling) while native Vision (iOS) / ML Kit (Android) emits `barcodeScanned` events:
+
+```typescript
+import { Capacitor } from '@capacitor/core';
+import { BarcodeFormat, BarcodeScanner, BarcodeScannerSurface } from '@capgo/capacitor-barcode-scanner';
+
+const canvas = document.querySelector<HTMLCanvasElement>('#scanner-canvas')!;
+
+await BarcodeScanner.requestPermissions();
+
+const scanner = new BarcodeScannerSurface(canvas, {
+  autoResize: Capacitor.getPlatform() !== 'android',
+  formats: [BarcodeFormat.QR_CODE, BarcodeFormat.EAN_13],
+  lensFacing: 'back',
+  onBarcodeScanned: (event) => {
+    console.log('Scanned:', event.barcode.rawValue, event.barcode.format);
+  },
+});
+
+await scanner.start();
+
+// Control camera and decoding at runtime without restarting the stream
+await scanner.setTorch(true);
+await scanner.setZoom(2);
+await scanner.pauseScanning();
+await scanner.resumeScanning();
+await scanner.flip();
+
+// Stop and release camera + listener when done
+await scanner.stop();
+```
+
+Android keeps the encoder size fixed for the session. With `autoResize: true`, the main thread resizes the canvas bitmap to match its CSS size. If the aspect ratio changes, the preview can stretch until the next config packet. Set `autoResize: false` on Android and apply `object-fit: cover` to the canvas to crop the preview without stretching it.
+
+```css
+#scanner-canvas {
+  object-fit: cover;
+}
+```
+
+By default you can restart the scanner on the same canvas. With `useWorker: true`, create a new canvas and scanner after stopping because OffscreenCanvas transfer is permanent.
 
 ### Interactive camera scan
 
@@ -158,7 +203,7 @@ if (available) {
 
 ```bash
 npm uninstall @capacitor-mlkit/barcode-scanning
-npm install @capgo/capacitor-barcode-scanner
+npm install @capgo/capacitor-barcode-scanner @capgo/capacitor-native-surface
 npx cap sync
 ```
 
@@ -210,6 +255,8 @@ This plugin is a focused, lightweight package. If you need a broader native feat
 * [`requestPermissions()`](#requestpermissions)
 * [`openSettings()`](#opensettings)
 * [`getPluginVersion()`](#getpluginversion)
+* [`addListener('barcodeScanned', ...)`](#addlistenerbarcodescanned-)
+* [`removeAllListeners()`](#removealllisteners)
 * [Interfaces](#interfaces)
 * [Type Aliases](#type-aliases)
 * [Enums](#enums)
@@ -372,6 +419,42 @@ Returns the platform implementation version marker.
 --------------------
 
 
+### addListener('barcodeScanned', ...)
+
+```typescript
+addListener(eventName: 'barcodeScanned', listenerFunc: (event: BarcodeScannedEvent) => void) => Promise<PluginListenerHandle>
+```
+
+Listen for live barcodes detected by an active `BarcodeScannerSurface` (`producer: 'barcode-scanner'`).
+
+`BarcodeScannerSurface` defaults to `useWorker: false`, so you can reuse the canvas after `stop()`.
+Android keeps the encoder size fixed for the session. With `autoResize: true`, the main thread
+resizes the canvas bitmap to match its CSS size. If the aspect ratio changes, the preview can
+stretch until the next config packet. Set `autoResize: false` on Android and apply `object-fit: cover`
+to the canvas to crop the preview without stretching it.
+With `useWorker: true`, restarting after `stop()` requires a new canvas and a new `BarcodeScannerSurface` instance.
+
+| Param              | Type                                                                                    |
+| ------------------ | --------------------------------------------------------------------------------------- |
+| **`eventName`**    | <code>'barcodeScanned'</code>                                                           |
+| **`listenerFunc`** | <code>(event: <a href="#barcodescannedevent">BarcodeScannedEvent</a>) =&gt; void</code> |
+
+**Returns:** <code>Promise&lt;<a href="#pluginlistenerhandle">PluginListenerHandle</a>&gt;</code>
+
+--------------------
+
+
+### removeAllListeners()
+
+```typescript
+removeAllListeners() => Promise<void>
+```
+
+Remove all listeners attached to this plugin.
+
+--------------------
+
+
 ### Interfaces
 
 
@@ -388,12 +471,12 @@ Result returned by `scan()`.
 
 A single detected barcode result.
 
-| Prop               | Type                                                    | Description                                                                        |
-| ------------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| **`rawValue`**     | <code>string</code>                                     | Raw decoded string value of the barcode.                                           |
-| **`displayValue`** | <code>string</code>                                     | Human-readable display value of the barcode.                                       |
-| **`format`**       | <code><a href="#barcodeformat">BarcodeFormat</a></code> | Detected barcode symbology format.                                                 |
-| **`cornerPoints`** | <code>CornerPoint[]</code>                              | Optional corner points of the detected barcode bounding polygon as `[x, y]` pairs. |
+| Prop               | Type                                                    | Description                                                                                                                                                                                                                                                                                                             |
+| ------------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`rawValue`**     | <code>string</code>                                     | Raw decoded string value of the barcode.                                                                                                                                                                                                                                                                                |
+| **`displayValue`** | <code>string</code>                                     | Human-readable display value of the barcode.                                                                                                                                                                                                                                                                            |
+| **`format`**       | <code><a href="#barcodeformat">BarcodeFormat</a></code> | Detected barcode symbology format.                                                                                                                                                                                                                                                                                      |
+| **`cornerPoints`** | <code>CornerPoint[]</code>                              | Optional corner points of the detected barcode bounding polygon as `[x, y]` pairs. Android live scans use streamed frame pixels from the top left, after rotation, front-camera mirroring and center cropping. Cropped points may lie outside the frame. Scale to the displayed canvas size when drawing a CSS overlay. |
 
 
 #### ScanOptions
@@ -462,6 +545,24 @@ Plugin version payload.
 | Prop          | Type                | Description                                                 |
 | ------------- | ------------------- | ----------------------------------------------------------- |
 | **`version`** | <code>string</code> | Version identifier returned by the platform implementation. |
+
+
+#### PluginListenerHandle
+
+| Prop         | Type                                      |
+| ------------ | ----------------------------------------- |
+| **`remove`** | <code>() =&gt; Promise&lt;void&gt;</code> |
+
+
+#### BarcodeScannedEvent
+
+Payload emitted by the `'barcodeScanned'` event when scanning via `BarcodeScannerSurface`.
+
+| Prop            | Type                                        | Description                                                                      |
+| --------------- | ------------------------------------------- | -------------------------------------------------------------------------------- |
+| **`surfaceId`** | <code>string</code>                         | Identifier of the `BarcodeScannerSurface` instance that detected the barcode(s). |
+| **`barcode`**   | <code><a href="#barcode">Barcode</a></code> | Primary detected barcode (first entry in `barcodes`).                            |
+| **`barcodes`**  | <code>Barcode[]</code>                      | All barcodes detected in the frame.                                              |
 
 
 ### Type Aliases

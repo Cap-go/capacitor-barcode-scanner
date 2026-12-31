@@ -203,32 +203,33 @@ class BarcodeScanner(private val context: Context) {
         }
     }
 
-    private fun barcodeToJSObject(barcode: Barcode): JSObject {
-        val rawValue = barcode.rawValue ?: ""
-        val displayValue = barcode.displayValue ?: rawValue
-        val obj = JSObject().apply {
-            put("rawValue", rawValue)
-            put("displayValue", displayValue)
-            put("format", mlkitFormatToName(barcode.format))
-        }
-
-        val cornerPoints = barcode.cornerPoints
-        if (cornerPoints != null && cornerPoints.isNotEmpty()) {
-            val cornersArray = JSArray()
-            for (point in cornerPoints) {
-                val pair = JSArray().apply {
-                    put(point.x)
-                    put(point.y)
-                }
-                cornersArray.put(pair)
-            }
-            obj.put("cornerPoints", cornersArray)
-        }
-
-        return obj
-    }
-
     companion object {
+        internal fun barcodeToJSObject(barcode: Barcode, mapping: CanvasMapping? = null): JSObject {
+            val rawValue = barcode.rawValue ?: ""
+            val displayValue = barcode.displayValue ?: rawValue
+            val obj = JSObject().apply {
+                put("rawValue", rawValue)
+                put("displayValue", displayValue)
+                put("format", mlkitFormatToName(barcode.format))
+            }
+
+            val cornerPoints = barcode.cornerPoints
+            if (cornerPoints != null && cornerPoints.isNotEmpty()) {
+                val cornersArray = JSArray()
+                for (point in cornerPoints) {
+                    val (x, y) = mapping?.map(point.x, point.y) ?: (point.x to point.y)
+                    val pair = JSArray().apply {
+                        put(x)
+                        put(y)
+                    }
+                    cornersArray.put(pair)
+                }
+                obj.put("cornerPoints", cornersArray)
+            }
+
+            return obj
+        }
+
         fun mapFormatNames(formatNames: List<String>?): List<Int> {
             if (formatNames.isNullOrEmpty()) {
                 return emptyList()

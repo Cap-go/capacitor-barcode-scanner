@@ -1,4 +1,4 @@
-import type { PermissionState } from '@capacitor/core';
+import type { PermissionState, PluginListenerHandle } from '@capacitor/core';
 
 /**
  * Supported 1D and 2D barcode formats across iOS (AVFoundation / Vision), Android (Google ML Kit), and Web (BarcodeDetector).
@@ -101,6 +101,9 @@ export interface Barcode {
 
   /**
    * Optional corner points of the detected barcode bounding polygon as `[x, y]` pairs.
+   * Android live scans use streamed frame pixels from the top left, after rotation,
+   * front-camera mirroring and center cropping. Cropped points may lie outside the frame.
+   * Scale to the displayed canvas size when drawing a CSS overlay.
    */
   cornerPoints?: CornerPoint[];
 }
@@ -204,6 +207,26 @@ export interface PermissionStatus {
 }
 
 /**
+ * Payload emitted by the `'barcodeScanned'` event when scanning via `BarcodeScannerSurface`.
+ */
+export interface BarcodeScannedEvent {
+  /**
+   * Identifier of the `BarcodeScannerSurface` instance that detected the barcode(s).
+   */
+  surfaceId: string;
+
+  /**
+   * Primary detected barcode (first entry in `barcodes`).
+   */
+  barcode: Barcode;
+
+  /**
+   * All barcodes detected in the frame.
+   */
+  barcodes: Barcode[];
+}
+
+/**
  * Plugin version payload.
  */
 export interface PluginVersionResult {
@@ -279,4 +302,24 @@ export interface BarcodeScannerPlugin {
    * Returns the platform implementation version marker.
    */
   getPluginVersion(): Promise<PluginVersionResult>;
+
+  /**
+   * Listen for live barcodes detected by an active `BarcodeScannerSurface` (`producer: 'barcode-scanner'`).
+   *
+   * `BarcodeScannerSurface` defaults to `useWorker: false`, so you can reuse the canvas after `stop()`.
+   * Android keeps the encoder size fixed for the session. With `autoResize: true`, the main thread
+   * resizes the canvas bitmap to match its CSS size. If the aspect ratio changes, the preview can
+   * stretch until the next config packet. Set `autoResize: false` on Android and apply `object-fit: cover`
+   * to the canvas to crop the preview without stretching it.
+   * With `useWorker: true`, restarting after `stop()` requires a new canvas and a new `BarcodeScannerSurface` instance.
+   */
+  addListener(
+    eventName: 'barcodeScanned',
+    listenerFunc: (event: BarcodeScannedEvent) => void,
+  ): Promise<PluginListenerHandle>;
+
+  /**
+   * Remove all listeners attached to this plugin.
+   */
+  removeAllListeners(): Promise<void>;
 }

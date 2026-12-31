@@ -4,6 +4,9 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import app.capgo.nativesurface.core.NativeSurfaceManager
+import app.capgo.nativesurface.core.NativeSurfaceRegistry
+import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -11,6 +14,7 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
+import java.util.WeakHashMap
 
 @CapacitorPlugin(
     name = "BarcodeScanner",
@@ -23,10 +27,35 @@ import com.getcapacitor.annotation.PermissionCallback
 )
 class BarcodeScannerPlugin : Plugin() {
 
+    private val producers = WeakHashMap<BarcodeScannerSurfaceProducer, Unit>()
     private lateinit var implementation: BarcodeScanner
 
     override fun load() {
         implementation = BarcodeScanner(context)
+        NativeSurfaceManager.setApplicationContext(context.applicationContext)
+        NativeSurfaceRegistry.registerProducer("barcode-scanner") {
+            BarcodeScannerSurfaceProducer(
+                context = context.applicationContext,
+                onBarcodeScanned = { surfaceId, barcodes ->
+                    notifyBarcodeScanned(surfaceId, barcodes)
+                }
+            ).also { synchronized(producers) { producers[it] = Unit } }
+        }
+    }
+
+    override fun handleOnResume() {
+        super.handleOnResume()
+        synchronized(producers) { producers.keys.toList() }.forEach { it.retryCameraIfNeeded() }
+    }
+
+    private fun notifyBarcodeScanned(surfaceId: String, barcodes: JSArray) {
+        if (barcodes.length() == 0) return
+        val payload = JSObject().apply {
+            put("surfaceId", surfaceId)
+            put("barcode", barcodes.opt(0))
+            put("barcodes", barcodes)
+        }
+        notifyListeners("barcodeScanned", payload)
     }
 
     override fun handleOnDestroy() {

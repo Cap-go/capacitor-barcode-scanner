@@ -10,10 +10,19 @@ Pod::Spec.new do |s|
   s.homepage = package['repository']['url']
   s.author = package['author']
   s.source = { :git => package['repository']['url'], :tag => s.version.to_s }
-  s.source_files = 'ios/Sources/**/*.{swift,h,m,c,cc,mm,cpp}'
   s.ios.deployment_target = '16.0'
-  s.frameworks = 'AVFoundation', 'Vision'
-  s.dependency 'Capacitor'
-  s.dependency 'CapgoCapacitorNativeSurface'
+  s.default_subspec = 'Core'
+
+  s.subspec 'Core' do |core|
+    core.source_files = 'ios/Sources/**/*.{swift,h,m,c,cc,mm,cpp}'
+    core.frameworks = 'AVFoundation', 'Vision'
+    core.dependency 'Capacitor'
+  end
+
+  s.subspec 'NativeSurface' do |surface|
+    surface.dependency 'CapgoCapacitorBarcodeScanner/Core'
+    surface.dependency 'CapgoCapacitorNativeSurface'
+  end
+
   s.swift_version = '5.9'
 end

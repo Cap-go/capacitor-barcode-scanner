@@ -8,6 +8,9 @@ import CapgoNativeSurfaceCore
 #elseif canImport(CapgoCapacitorNativeSurface)
 import CapgoCapacitorNativeSurface
 #endif
+#if canImport(CapacitorNativeSurfacePlugin)
+import CapacitorNativeSurfacePlugin
+#endif
 
 @objc(BarcodeScannerPlugin)
 public class BarcodeScannerPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -39,6 +42,10 @@ public class BarcodeScannerPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             return producer
         }
+        #endif
+        #if canImport(CapacitorNativeSurfacePlugin) || canImport(CapgoCapacitorNativeSurface)
+        // Apps turn this on with plugins.BarcodeScanner.nativeSurface; they never register NativeSurface themselves.
+        CapacitorNativeSurfacePlugin.ensureRegistered(on: bridge)
         #endif
     }
 

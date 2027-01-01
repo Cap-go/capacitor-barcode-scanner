@@ -53,12 +53,12 @@ Then use the following prompt:
 Use the `capacitor-plugins` skill from `cap-go/capacitor-skills` to install the `@capgo/capacitor-barcode-scanner` plugin in my project.
 ```
 
-Install both packages directly in your app before syncing, including when upgrading or using only `scan()`. Android requires the native surface Gradle project. If you use `includePlugins`, list both `@capgo/capacitor-barcode-scanner` and `@capgo/capacitor-native-surface` there.
-
 ```bash
-npm install @capgo/capacitor-barcode-scanner @capgo/capacitor-native-surface
-npx cap sync
+bun add @capgo/capacitor-barcode-scanner
+bunx cap sync
 ```
+
+To use the inline canvas scanner (`BarcodeScannerSurface`), turn it on in your Capacitor config (see [Inline GPU-to-Canvas live scanner](#inline-gpu-to-canvas-live-scanner-barcodescannersurface)).
 
 ## Platform Setup
 
@@ -71,7 +71,7 @@ Add the `NSCameraUsageDescription` key to your app's `ios/App/App/Info.plist` so
 <string>Camera access is required to scan barcodes and QR codes.</string>
 ```
 
-Supports both CocoaPods and Swift Package Manager (iOS 16+). No third-party iOS pods or frameworks are required — only Apple's built-in `AVFoundation` and `Vision` frameworks.
+Swift Package Manager (iOS 16+). The inline canvas scanner (`nativeSurface: true`) is wired automatically by `cap sync` for Swift Package Manager apps. No third-party iOS pods or frameworks are required — only Apple's built-in `AVFoundation` and `Vision` frameworks.
 
 ### Android
 
@@ -94,6 +94,29 @@ The plugin declares `android.permission.CAMERA` (and optional camera/flash hardw
 ## Usage
 
 ### Inline GPU-to-Canvas live scanner (`BarcodeScannerSurface`)
+
+Turn it on in your Capacitor config, then sync. Nothing else to install or edit: the sync hook adds the native code on iOS and Android. Apps using only `scan()` and `readBarcodesFromImage()` leave it off and ship no extra code.
+
+```ts
+import type { CapacitorConfig } from '@capacitor/cli';
+import type { BarcodeScannerConfig } from '@capgo/capacitor-barcode-scanner';
+
+const config: CapacitorConfig = {
+  plugins: {
+    BarcodeScanner: {
+      nativeSurface: true,
+    } satisfies BarcodeScannerConfig,
+  },
+};
+
+export default config;
+```
+
+```sh
+bunx cap sync
+```
+
+Upgrading: Native Surface is now off until you set `nativeSurface: true`. If your app lists `@capgo/capacitor-native-surface` only for this plugin, remove it: this plugin brings it. Keep it (at 9.1.0 or later) only if your own code imports Native Surface.
 
 Render the live camera barcode scanner directly inside any `<canvas>` element with custom CSS (`border-radius`, overlays, modals, scrolling) while native Vision (iOS) / ML Kit (Android) emits `barcodeScanned` events:
 
@@ -202,9 +225,9 @@ if (available) {
 1. **Swap the package:**
 
 ```bash
-npm uninstall @capacitor-mlkit/barcode-scanning
-npm install @capgo/capacitor-barcode-scanner @capgo/capacitor-native-surface
-npx cap sync
+bun remove @capacitor-mlkit/barcode-scanning
+bun add @capgo/capacitor-barcode-scanner
+bunx cap sync
 ```
 
 2. **Update imports:**

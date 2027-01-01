@@ -4,8 +4,6 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import app.capgo.nativesurface.core.NativeSurfaceManager
-import app.capgo.nativesurface.core.NativeSurfaceRegistry
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
@@ -14,7 +12,6 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
-import java.util.WeakHashMap
 
 @CapacitorPlugin(
     name = "BarcodeScanner",
@@ -27,25 +24,17 @@ import java.util.WeakHashMap
 )
 class BarcodeScannerPlugin : Plugin() {
 
-    private val producers = WeakHashMap<BarcodeScannerSurfaceProducer, Unit>()
+    private val surface = BarcodeScannerSurfaceRegistration()
     private lateinit var implementation: BarcodeScanner
 
     override fun load() {
         implementation = BarcodeScanner(context)
-        NativeSurfaceManager.setApplicationContext(context.applicationContext)
-        NativeSurfaceRegistry.registerProducer("barcode-scanner") {
-            BarcodeScannerSurfaceProducer(
-                context = context.applicationContext,
-                onBarcodeScanned = { surfaceId, barcodes ->
-                    notifyBarcodeScanned(surfaceId, barcodes)
-                }
-            ).also { synchronized(producers) { producers[it] = Unit } }
-        }
+        surface.register(context, bridge) { surfaceId, barcodes -> notifyBarcodeScanned(surfaceId, barcodes) }
     }
 
     override fun handleOnResume() {
         super.handleOnResume()
-        synchronized(producers) { producers.keys.toList() }.forEach { it.retryCameraIfNeeded() }
+        surface.retryCameras()
     }
 
     private fun notifyBarcodeScanned(surfaceId: String, barcodes: JSArray) {

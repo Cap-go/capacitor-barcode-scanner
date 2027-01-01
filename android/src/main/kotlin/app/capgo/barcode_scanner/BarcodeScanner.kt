@@ -29,7 +29,7 @@ class BarcodeScanner(private val context: Context) {
     }
 
     fun getPluginVersion(): String {
-        return "9.0.0"
+        return "9.2.0"
     }
 
     fun isSupported(): Boolean {

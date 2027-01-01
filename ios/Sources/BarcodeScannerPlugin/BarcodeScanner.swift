@@ -28,7 +28,7 @@ enum BarcodeScannerError: LocalizedError {
 
 @objc public class BarcodeScanner: NSObject {
     @objc public func getPluginVersion() -> String {
-        return "9.0.0"
+        return "9.2.0"
     }
 
     @objc public func isSupported() -> Bool {

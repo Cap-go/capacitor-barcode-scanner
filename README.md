@@ -71,7 +71,7 @@ Add the `NSCameraUsageDescription` key to your app's `ios/App/App/Info.plist` so
 <string>Camera access is required to scan barcodes and QR codes.</string>
 ```
 
-Supports both CocoaPods and Swift Package Manager (iOS 16+). No third-party iOS pods or frameworks are required — only Apple's built-in `AVFoundation` and `Vision` frameworks.
+Swift Package Manager (iOS 16+). The inline canvas scanner (`nativeSurface: true`) is wired automatically by `cap sync` for Swift Package Manager apps. No third-party iOS pods or frameworks are required — only Apple's built-in `AVFoundation` and `Vision` frameworks.
 
 ### Android
 

@@ -6,8 +6,8 @@ import type { PermissionState, PluginListenerHandle } from '@capacitor/core';
 export interface BarcodeScannerConfig {
   /**
    * Compile in the inline GPU-to-canvas scanner (`BarcodeScannerSurface`, built on Native Surface).
-   * Disabled by default. Run `npx cap sync` and rebuild the native app after changing it.
-   * With Swift Package Manager and Gradle the sync hook adds the native code. CocoaPods also needs the `NativeSurface` subspec (see the README).
+   * Disabled by default. Run `bunx cap sync` and rebuild the native app after changing it.
+   * Nothing else to install: the sync hook adds the native code on iOS and Android.
    * @default false
    */
   nativeSurface?: boolean;
